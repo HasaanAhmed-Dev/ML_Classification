@@ -6,6 +6,7 @@ Run from the project root (Terminal 1, keep it running):
 Endpoints:  GET /health     POST /predict  (JSON object with every feature name -> number)
 """
 import math
+import os
 from pathlib import Path
 
 import joblib
@@ -63,4 +64,6 @@ def predict():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    # Locally the API listens on 127.0.0.1 only. Inside Docker, backend/Dockerfile sets FLASK_HOST=0.0.0.0
+    # so the published port 5000 can reach the container.
+    app.run(host=os.environ.get("FLASK_HOST", "127.0.0.1"), port=5000, debug=False)

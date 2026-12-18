@@ -1,0 +1,14 @@
+venv
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.git
+tests
+test_*.py
+make_*.py
+package_model.py
+sample_inputs.csv
+sample_flows.json
+feature_schema.json
+test_payload.json

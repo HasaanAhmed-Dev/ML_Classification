@@ -266,3 +266,35 @@ run the tests/build (`ci.yml`) and publish the static Angular page (`pages.yml`)
 **Limits (state these in the report):** GitHub Pages hosts only the static Angular page. It cannot run Python,
 so the public page shows stored results of the example flows; live predictions need Flask running locally.
 The model is a research prototype trained on a public dataset with a random split.
+
+---
+
+## 15. Docker and Docker Compose (Lab 13)
+
+Needs Docker Desktop (running). From the project root:
+
+```powershell
+docker compose up --build          # build both images and start the stack (attached; Ctrl+C stops it)
+docker compose up -d --build       # or: start in the background
+docker compose ps                  # both containers should show "Up" (backend: healthy)
+docker compose logs -f             # follow logs
+docker compose down                # stop and remove containers and network
+```
+
+Open http://localhost:4200 (Angular, running in the frontend container) and http://localhost:5000/health (Flask).
+
+| File | Purpose |
+|---|---|
+| `backend/Dockerfile` | python:3.12-slim image: installs `backend/requirements.txt`, copies `app.py` and the model bundle |
+| `frontend/Dockerfile` | node:24-alpine image: `npm ci`, then the Angular dev server on 0.0.0.0:4200 |
+| `frontend/proxy.conf.docker.json` | forwards `/api/*` to `http://backend:5000` (the Compose service name) |
+| `compose.yaml` | two services, ports 5000 and 4200, backend health check, frontend waits for it |
+| `*/.dockerignore` | keeps venv, node_modules, caches, tests and datasets out of the images |
+| `.github/workflows/docker-build.yml` | CI: builds both images, then starts them and calls the API |
+
+Why the browser still calls `/api/...`: the Angular dev server (inside the frontend container) forwards the request to
+the backend by its service name, so no CORS setup is needed. Only the dev server can resolve `backend`, not the browser.
+
+What the Docker workflow proves: both images build on a clean GitHub runner, the containers start, the backend
+health check passes, and a prediction request returns a class. It does NOT prove model accuracy, production readiness
+or a public deployment. The frontend image runs the Angular development server (as in the lab), not a production server.
