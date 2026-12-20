@@ -1,0 +1,38 @@
+<main class="page">
+  <h1>Custom prediction</h1>
+  <p class="muted">Enter all {{ fields.length }} network-flow features, or start from a catalog example and change values.</p>
+
+  <section aria-labelledby="examples-title">
+    <h2 id="examples-title">1. Start from an example (optional)</h2>
+    <div class="row">
+      @for (e of examples(); track e.id) {
+        <button type="button" (click)="loadExample(e.id)" [class.active]="loadedFlow() === e.id"
+                [attr.aria-pressed]="loadedFlow() === e.id">{{ e.label }}</button>
+      } @empty {
+        <span class="muted">No examples available.</span>
+      }
+    </div>
+  </section>
+
+  <form (ngSubmit)="submit()" novalidate>
+    <h2>2. Flow features</h2>
+    <div class="grid">
+      @for (f of fields; track f.name) {
+        <label class="field">{{ f.label }}
+          <input type="number" step="any" [name]="f.name" [(ngModel)]="values[f.name]" [placeholder]="f.hint" />
+        </label>
+      }
+    </div>
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <div class="row card">
+      <button type="submit" class="primary" [disabled]="loading()">{{ loading() ? 'Running...' : 'Run prediction' }}</button>
+      <button type="button" (click)="clear()">Clear</button>
+    </div>
+  </form>
+
+  @if (result(); as r) {
+    <app-prediction-card [result]="r" />
+  }
+</main>

@@ -1,21 +1,40 @@
+# One-command stack:   copy .env.example .env   then   docker compose up -d --build
+# Browser -> frontend (nginx, published port) -> php-api (internal) -> ml-service (internal)
+name: iomt
+
 services:
   ml-service:
-    build: ./ml-service
+    build:
+      context: ./ml-service
+      tags: ["iomt-ml-service:latest"]
+    image: iomt-ml-service:${IMAGE_TAG:-1.0.0}
     container_name: iomt-ml-service
-    ports:
-      - "5000:5000"
+    restart: unless-stopped
+    networks: [iomt-net]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 15s
+      start_period: 20s
 
   php-api:
-    build: ./backend-php
+    build:
+      context: ./backend-php
+      target: runtime
+      tags: ["iomt-php-api:latest"]
+    image: iomt-php-api:${IMAGE_TAG:-1.0.0}
     container_name: iomt-php-api
-    ports:
-      - "8080:8080"
+    restart: unless-stopped
+    environment:
+      ML_SERVICE_URL: ${ML_SERVICE_URL:-http://ml-service:5000}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:4200}
+      DB_PATH: ${DB_PATH:-/var/www/data/app.db}
+      TOKEN_TTL_HOURS: ${TOKEN_TTL_HOURS:-12}
+      APP_ENV: ${APP_ENV:-production}
+    volumes:
+      - php-data:/var/www/data
+    networks: [iomt-net]
     depends_on:
       ml-service:
         condition: service_healthy
@@ -24,13 +43,33 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 5s
+      start_period: 10s
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      tags: ["iomt-frontend:latest"]
+    image: iomt-frontend:${IMAGE_TAG:-1.0.0}
     container_name: iomt-frontend
+    restart: unless-stopped
     ports:
-      - "4200:4200"
+      - "${FRONTEND_PORT:-4200}:80"
+    networks: [iomt-net]
     depends_on:
       php-api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+networks:
+  iomt-net:
+    name: iomt-net
+    driver: bridge
+
+volumes:
+  php-data:
+    name: iomt-php-data

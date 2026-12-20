@@ -1,0 +1,30 @@
+<main class="page">
+  <h1>{{ mode() === 'login' ? 'Sign in' : 'Create an account' }}</h1>
+  <p class="muted">IoMT intrusion-detection research prototype (MedSec-25).</p>
+
+  <form class="form card" (ngSubmit)="submit()" novalidate>
+    <label class="field">Email
+      <input name="email" type="email" autocomplete="email" required [(ngModel)]="email" />
+    </label>
+    <label class="field">Password
+      <input name="password" type="password" required minlength="8"
+             [attr.autocomplete]="mode() === 'login' ? 'current-password' : 'new-password'" [(ngModel)]="password" />
+    </label>
+    @if (mode() === 'register') {
+      <label class="field">Name (optional)
+        <input name="name" type="text" autocomplete="name" maxlength="100" [(ngModel)]="name" />
+      </label>
+    }
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    <div class="row">
+      <button type="submit" class="primary" [disabled]="loading()">
+        {{ loading() ? 'Please wait...' : (mode() === 'login' ? 'Sign in' : 'Register and sign in') }}
+      </button>
+      <button type="button" (click)="switchMode()">
+        {{ mode() === 'login' ? 'Need an account? Register' : 'Have an account? Sign in' }}
+      </button>
+    </div>
+  </form>
+</main>

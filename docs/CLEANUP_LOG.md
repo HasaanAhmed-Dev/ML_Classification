@@ -125,3 +125,14 @@ Until P7 there is intentionally **no CI workflow** (old ones deleted, new ones n
 - `research/main.py` on `dataset/sample_10k.csv`: completed in 16.1 s, 7,138 train / 1,785 test rows; macro F1 LR 0.7018, RF 0.8408. RF model 2.2 MB (the old 51.8 MB model came from the full 554k-row file).
 - Still over 50 MB: `ml-service/models/model_bundle.joblib` (63.4 MB), replaced by a retrained small bundle in P3.
 - Full MedSec-25.csv moved (local only) to `full_data/MedSec-25.csv`. The identical local copy `data/sample_10k.csv` and the empty `data/` folder were deleted (owner decision).
+
+## 10. Later phases (P5-P8)
+
+| Item | Action | Reason |
+|---|---|---|
+| `frontend/src/app/prediction.service.ts` | deleted | replaced by `core/api.service.ts` (typed client of the PHP API) |
+| `frontend/src/app/sample-flows.ts` | deleted | example flows now come from the PHP catalog (`GET /api/flows`), no stale copy in the UI |
+| `frontend/src/app/app.css` | deleted | styles moved to `src/styles.css` (shared by all pages) |
+| `frontend/src/app/feature-schema.ts` | moved to `core/feature-schema.ts` | grouped with the other core files |
+| `frontend/proxy.conf.docker.json` | deleted (P6, as planned) | nginx now proxies `/api/` in the frontend image |
+| `backend-php/src/Gateway.php`, `tests/run_tests.php` | deleted (P4) | replaced by the Composer application and PHPUnit tests |

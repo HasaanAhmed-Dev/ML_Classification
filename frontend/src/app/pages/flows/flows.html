@@ -1,0 +1,42 @@
+<main class="page">
+  <h1>Flow catalog</h1>
+  <p class="muted">Example network flows from the MedSec-25 sample, one per attack stage, with the stored model prediction.</p>
+
+  <div class="row">
+    <label class="field">Filter by class
+      <select name="class" [(ngModel)]="selectedClass" (ngModelChange)="load()">
+        <option value="">All classes</option>
+        @for (c of classes; track c) {
+          <option [value]="c">{{ c }}</option>
+        }
+      </select>
+    </label>
+  </div>
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  } @else if (loading()) {
+    <p aria-live="polite">Loading flows...</p>
+  } @else {
+    <table class="card">
+      <caption class="muted">{{ total() }} flow(s)</caption>
+      <thead>
+        <tr><th scope="col">#</th><th scope="col">True class</th><th scope="col">Stored prediction</th>
+          <th scope="col" class="num">Confidence</th><th scope="col"><span class="visually-hidden">Details</span></th></tr>
+      </thead>
+      <tbody>
+        @for (f of flows(); track f.id) {
+          <tr>
+            <td>{{ f.id }}</td>
+            <td>{{ f.label }}</td>
+            <td>{{ f.prediction }}</td>
+            <td class="num">{{ f.confidence * 100 | number: '1.1-1' }}%</td>
+            <td><a [routerLink]="['/flows', f.id]">Open</a></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5">No flows for this class.</td></tr>
+        }
+      </tbody>
+    </table>
+  }
+</main>

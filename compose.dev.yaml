@@ -1,0 +1,11 @@
+# Debug override: also publish the internal services on localhost only.
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d
+services:
+  ml-service:
+    ports:
+      - "127.0.0.1:5000:5000"
+  php-api:
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      APP_ENV: development

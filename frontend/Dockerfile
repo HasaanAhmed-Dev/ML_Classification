@@ -1,15 +1,17 @@
-FROM node:24-alpine
-
+# syntax=docker/dockerfile:1
+# ---------------------------------------------------------------- stage 1: build the Angular app
+FROM node:24-alpine AS build
 WORKDIR /app
 ENV NG_CLI_ANALYTICS=false
-
-COPY package*.json ./
-RUN npm ci
-
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 COPY . .
+RUN npm run build -- --configuration production
 
-EXPOSE 4200
-
-# Development server, reachable from outside the container. The proxy file forwards /api/* to the
-# PHP API container by its Compose service name (php-api). Replaced by nginx in P6.
-CMD ["npm", "start", "--", "--host", "0.0.0.0", "--proxy-config", "proxy.conf.docker.json"]
+# ---------------------------------------------------------------- stage 2: serve with nginx, proxy /api to the PHP API
+FROM nginx:1.27-alpine AS runtime
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist/frontend/browser /usr/share/nginx/html
+EXPOSE 80
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=6 \
+    CMD wget -q -O /dev/null http://127.0.0.1/healthz || exit 1

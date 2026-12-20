@@ -244,82 +244,84 @@ Steps (10,000-flow stratified sample as in the paper; run every command from `re
 
 ---
 
-## 14. Full-stack: Flask model service + PHP API + Angular app
+## 14. Full-stack: Angular + PHP API + Flask ML service
 
-Architecture: **Angular (4200) -> PHP gateway (8080) -> Flask model service (5000)**.
-PHP cannot load the scikit-learn model, so the PHP layer validates requests, forwards them to the Python model service
-and returns the answer (with `"gateway": "php"` and an `X-Served-By: php-gateway` header). The model service stays the
-single source of truth for the feature list. The form has one number box per model feature (65 for MedSec-25).
-
-**Extra tools:** Node.js LTS (24 recommended; Angular 22 needs 22.22.3 or newer), Angular CLI
-(`npm install -g @angular/cli`), PHP 8.3 (or Docker), and in `.venv`: `pip install -r ml-service/requirements-dev.txt`
-(scikit-learn is pinned to the version that trained the bundle; a different version cannot reliably load it).
-
-**Rebuild the model bundle (repository root, `.venv` active)**
-
-```powershell
-cd research; python main.py; cd ..            # trains the models (dataset/sample_10k.csv)
-python ml-service/tools/package_model.py      # -> ml-service/models/model_bundle.joblib
-python ml-service/tools/make_payload.py       # -> dataset/sample_flows.json, ml-service/tests/fixtures/test_payload.json
-python ml-service/tools/make_requirements.py  # -> ml-service/requirements.txt pinned to YOUR versions
-python -m pytest ml-service -v                # model service tests
+```mermaid
+flowchart LR
+  B[Browser] -->|":4200 (80 on EC2)"| N["frontend<br/>nginx + Angular"]
+  N -->|"/api/* (prefix stripped)"| P["php-api<br/>PHP 8.3 + Apache<br/>SQLite volume"]
+  P -->|"POST /predict<br/>http://ml-service:5000"| M["ml-service<br/>Flask + scikit-learn"]
+  subgraph iomt-net [Docker bridge network iomt-net]
+    N
+    P
+    M
+  end
 ```
 
-**Run without Docker: three terminals**
+- **frontend** (Angular 22): login/register, flow catalog, flow details with "Run prediction", custom 65-field
+  prediction form, my saved results. Bearer token added by an HTTP interceptor; pages behind a route guard.
+- **php-api** (`backend-php/`): REST API with users, bearer tokens, catalog, predictions and saved results (SQLite).
+  PHP cannot load the scikit-learn model, so it validates the request and calls the ML service over the Docker network.
+- **ml-service** (`ml-service/`): Flask `GET /health`, `POST /predict`; the only place that knows the feature list.
+- Only the frontend port is published; php-api and ml-service are reachable only inside `iomt-net`.
 
-| Terminal | Folder | Command |
+| Method + route (browser uses `/api/...`) | Auth | Purpose |
 |---|---|---|
-| 1 Flask | repository root | `python ml-service/app.py` |
-| 2 PHP | `backend-php` | `composer install`, then `php -S 127.0.0.1:8080 -t public public/index.php` |
-| 3 Angular | `frontend` | `ng serve --open --proxy-config proxy.conf.json` (forwards `/api/*` to the PHP API) |
+| `GET /health` | - | 200 ok / 503 degraded (database + ML service) |
+| `POST /register`, `POST /login` | - | create account (201 / 409 / 422); get `{token, expires_at}` (401 on bad credentials) |
+| `POST /logout`, `GET /me` | bearer | end session; current user |
+| `GET /flows?class=&page=`, `GET /flows/{id}` | bearer | catalog listing and details (features + stored prediction) |
+| `POST /predict` | bearer | features (or `{features, flow_id}`) -> ML service -> saved result -> prediction + `result_id` |
+| `GET /results`, `GET /results/{id}` | bearer | the user's saved predictions |
 
-Open http://localhost:4200, click an example flow, then "Run prediction".
+## 15. Local and Docker Compose guide
 
-**Limits:** the model is a research prototype trained on a public dataset with a random split.
-
----
-
-## 15. Docker Compose
-
-Needs Docker Desktop (running). From the repository root:
+**One command (Docker Desktop running), from the repository root:**
 
 ```powershell
-docker compose build ml-service            # build the three images one at a time
-docker compose build php-api
-docker compose build frontend
-docker compose up                          # start all three containers (Ctrl+C stops); add -d for background
-docker compose ps                          # three containers Up; ml-service and php-api "healthy"
-docker images                              # the three built images
-docker compose logs -f                     # follow logs
-docker compose down                        # stop and remove containers and network
+copy .env.example .env               # every variable is documented inside
+docker compose up -d --build --wait  # builds 3 images, starts them in order, waits until all are healthy
+docker compose ps                    # iomt-ml-service, iomt-php-api, iomt-frontend: Up (healthy)
+python scripts/e2e_test.py           # 11 end-to-end checks through http://localhost:4200
+docker compose down                  # stop (add -v to also delete the SQLite volume)
 ```
 
-Open http://localhost:4200 (page), http://localhost:8080/health (PHP gateway) and http://localhost:5000/health (Flask).
-PowerShell test of the PHP API:
+Open http://localhost:4200, register, open a flow and click "Run prediction".
+If Docker Desktop is unstable, build one image at a time: `docker compose build ml-service`, then `php-api`, then `frontend`.
+Images are tagged `iomt-<service>:1.0.0` (`IMAGE_TAG` in `.env`) and `iomt-<service>:latest`.
 
-```powershell
-Invoke-RestMethod http://localhost:8080/health
-$body = (Get-Content ml-service\tests\fixtures\test_payload.json -Raw | ConvertFrom-Json).input | ConvertTo-Json -Compress
-Invoke-RestMethod -Method Post -Uri http://localhost:8080/predict -ContentType "application/json" -Body $body
-```
+**Debugging:** `docker compose -f compose.yaml -f compose.dev.yaml up -d` also publishes ml-service on
+127.0.0.1:5000 and php-api on 127.0.0.1:8080.
 
-PHP quality gate (no local PHP needed): `php -l`, PHPStan level 6 and PHPUnit run inside the image's `test` stage:
+**Frontend development with live reload:** start the two back-end services with the debug override
+(`docker compose -f compose.yaml -f compose.dev.yaml up -d ml-service php-api`), then in `frontend/`:
+`npm ci` and `npm start` (the dev proxy `proxy.conf.json` forwards `/api/*` to the PHP API on 127.0.0.1:8080).
 
-```powershell
-docker build --target test ./backend-php
-```
-With PHP 8.3 + Composer installed: `cd backend-php; composer install; composer lint; composer stan; composer test`.
+**Tests per tier:**
+
+| Tier | Command |
+|---|---|
+| ML service | `pip install -r ml-service/requirements-dev.txt`; `python -m pytest ml-service -v` |
+| PHP API | `docker build --target test ./backend-php` (runs `php -l`, PHPStan level 6, PHPUnit) or, with PHP 8.3 + Composer: `cd backend-php; composer install; composer lint; composer stan; composer test` |
+| Frontend | `cd frontend; npm ci; npm run lint; npm test; npm run build -- --configuration production` |
+| Whole stack | `python scripts/e2e_test.py [base_url]` and `python scripts/api_cors_test.py [base_url]` |
 
 | File | Purpose |
 |---|---|
-| `backend-php/` | Composer app (PSR-4 `App\\`): register/login (bearer tokens), flow catalog, predictions via the ML service, saved results; SQLite; CORS; outcome-only logging |
-| `backend-php/tests/` | PHPUnit unit + HTTP-level tests (in-memory SQLite, fake ML service) |
+| `ml-service/Dockerfile` | multi-stage: wheel build -> `python:3.12-slim` runtime, non-root, healthcheck |
 | `backend-php/Dockerfile` | multi-stage: composer -> `test` (lint, PHPStan, PHPUnit) -> `php:8.3-apache` runtime (non-root, port 8080) |
-| `ml-service/Dockerfile` | python:3.12-slim image of the Flask model service |
-| `frontend/Dockerfile` | node:24-alpine image: `npm ci`, Angular dev server on 0.0.0.0:4200 |
-| `frontend/proxy.conf.docker.json` | forwards `/api/*` to `http://php-api:8080` (the Compose service name) |
-| `compose.yaml` | three services, health checks, start order ml-service -> php-api -> frontend |
+| `frontend/Dockerfile`, `frontend/nginx.conf` | `node:24-alpine` build -> `nginx:1.27-alpine`; SPA fallback; `/api/` proxied to `php-api:8080` |
+| `compose.yaml` | 3 services, custom bridge network `iomt-net`, named volume `iomt-php-data`, healthchecks, start order |
+| `.env.example` | `FRONTEND_PORT`, `CORS_ORIGIN`, `ML_SERVICE_URL`, `DB_PATH`, `TOKEN_TTL_HOURS`, `IMAGE_TAG`, `APP_ENV` |
 
-The frontend image still runs the Angular development server; nginx replaces it in P6. Until the login pages exist (P5),
-the Angular form cannot call `/predict`, because the PHP API now requires a bearer token. CI workflows are being rebuilt (`backend-ci.yml`, `frontend-ci.yml`,
-`integration-e2e.yml`).
+## 16. CI/CD (three independent pipelines)
+
+| Workflow | Runs when | What it does |
+|---|---|---|
+| `.github/workflows/backend-ci.yml` | only `backend-php/**`, `ml-service/**` change | PHP: `composer validate`, `php -l`, PHPStan, PHPUnit (JUnit artifact); ML: pytest |
+| `.github/workflows/frontend-ci.yml` | only `frontend/**` changes | ESLint, Vitest unit tests, production build (artifact) |
+| `.github/workflows/integration-e2e.yml` | every push / PR to `main` and `develop` | file-size check, `docker compose build` + `up --wait`, `scripts/e2e_test.py`, CORS check, logs on failure; then `deploy` (needs `e2e`, `main` only, skipped when the EC2 secrets are not set) |
+
+No workflow calls another: a backend-only change does not start `frontend-ci`, and the other way round.
+What the pipelines prove: the code passes its checks and the images build and work together. They do not prove model
+accuracy on new networks.

@@ -1,6 +1,6 @@
 // Model input features (names, labels, typical ranges). Must match ml-service/models/model_bundle.joblib.
 // Hints = 1st to 99th percentile in dataset/sample_10k.csv (shown as placeholders, not enforced).
-export type Feature = { name: string; label: string; hint: string };
+export interface Feature { name: string; label: string; hint: string }
 
 export const FEATURES: Feature[] = [
   { name: "Protocol", label: "Protocol", hint: "typical 6 to 17" },
