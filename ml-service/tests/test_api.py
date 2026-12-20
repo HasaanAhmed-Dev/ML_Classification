@@ -39,3 +39,56 @@ def test_predict_rejects_non_numeric(client):
     response = client.post("/predict", json=bad)
     assert response.status_code == 400
     assert first in response.get_json()["fields"]
+
+
+def test_health_reports_model_metadata(client):
+    body = client.get("/health").get_json()
+    assert len(body["classes"]) == 5
+    assert body["sklearn_trained"] == body["sklearn_runtime"]
+
+
+def test_predict_probabilities_cover_all_classes(client):
+    body = client.post("/predict", json=PAYLOAD["input"]).get_json()
+    classes = client.get("/health").get_json()["classes"]
+    assert set(body["probabilities"]) == set(classes)
+    assert body["prediction"] in classes
+    assert 0.0 <= body["confidence"] <= 1.0
+    assert body["confidence"] == max(body["probabilities"].values())
+
+
+def test_predict_rejects_non_json_body(client):
+    response = client.post("/predict", data="not json", content_type="text/plain")
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Expected a JSON object"
+
+
+def test_predict_rejects_json_array(client):
+    response = client.post("/predict", json=[1, 2, 3])
+    assert response.status_code == 400
+
+
+def test_predict_rejects_boolean_value(client):
+    bad = dict(PAYLOAD["input"])
+    first = next(iter(bad))
+    bad[first] = True
+    response = client.post("/predict", json=bad)
+    assert response.status_code == 400
+    assert first in response.get_json()["fields"]
+
+
+def test_predict_rejects_null_value(client):
+    bad = dict(PAYLOAD["input"])
+    first = next(iter(bad))
+    bad[first] = None
+    response = client.post("/predict", json=bad)
+    assert response.status_code == 400
+
+
+def test_predict_accepts_integers(client):
+    as_int = {k: int(v) if float(v).is_integer() else v for k, v in PAYLOAD["input"].items()}
+    response = client.post("/predict", json=as_int)
+    assert response.status_code == 200
+
+
+def test_unknown_route_is_404(client):
+    assert client.get("/does-not-exist").status_code == 404
