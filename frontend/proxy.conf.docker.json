@@ -1,6 +1,6 @@
 {
   "/api": {
-    "target": "http://backend:5000",
+    "target": "http://php-api:8080",
     "secure": false,
     "changeOrigin": true,
     "pathRewrite": { "^/api": "" }

@@ -1,9 +1,20 @@
 # ML Classification Project (Logistic Regression vs Random Forest)
 
+> **Repository layout (restructured in Phase P1, see `docs/CLEANUP_LOG.md`; this README is fully rewritten in P12):**
+>
+> | Folder | Content |
+> |---|---|
+> | `research/` | training pipeline (`main.py`, `config.py`, `src/`) and `experiments/` |
+> | `dataset/` | the 10,000-flow MedSec-25 sample and example flows |
+> | `ml-service/` | Flask inference microservice (`app.py`, `models/`, `tools/`, `tests/`) |
+> | `backend-php/` | PHP API gateway |
+> | `frontend/` | Angular UI |
+> | `docs/` | cleanup log, deployment notes, evidence |
+
 A reusable, ready-to-run machine-learning project for **any CSV classification dataset**.
-You put one CSV file in the `data/` folder and run `python main.py`. The program inspects the
+You put one CSV file in the `dataset/` folder and run `python main.py` inside `research/`. The program inspects the
 file, finds the target column, cleans the data, trains **Logistic Regression** and
-**Random Forest**, and writes a full set of results (metrics, plots, reports) to `results/`.
+**Random Forest**, and writes a full set of results (metrics, plots, reports) to `research/results/`.
 
 Nothing in the code depends on a particular dataset: column names, types, class names and
 cleaning decisions all come from inspecting your CSV.
@@ -13,11 +24,11 @@ cleaning decisions all come from inspecting your CSV.
 ## 1. Quick start (Windows + VS Code)
 
 1. Install **Python 3.9+** from python.org (tick *"Add Python to PATH"*).
-2. Unzip `ML_Classification_Project.zip`.
-3. In VS Code: **File -> Open Folder...** and choose the `ML_Classification_Project` folder.
-4. **Copy your CSV into the `data/` folder** (`ML_Classification_Project/data/your_file.csv`).
-   Keep only one CSV there (or set `CSV_FILE_NAME` in `config.py`).
-5. Open a terminal in VS Code (**Terminal -> New Terminal**) and run:
+2. Clone the repository and open its folder in VS Code (**File -> Open Folder...**).
+3. **Copy your CSV into the `dataset/` folder** (for MedSec-25: `dataset/sample_10k.csv`).
+   Keep only one CSV there (or set `CSV_FILE_NAME` in `research/config.py`).
+4. Open a terminal in VS Code (**Terminal -> New Terminal**) at the repository root.
+5. Create the environment:
 
 ```powershell
 python -m venv .venv
@@ -33,11 +44,12 @@ Activate the environment:
 > When VS Code asks "use this environment?", choose **Yes**.
 
 ```powershell
-pip install -r requirements.txt
+pip install -r research/requirements.txt
+cd research
 python main.py
 ```
 
-Results appear in `results/` and trained models in `models/`.
+Results appear in `research/results/` and trained models in `research/models/` (both git-ignored).
 
 ---
 
@@ -58,7 +70,7 @@ Results appear in `results/` and trained models in `models/`.
 
 ## 3. Target detection
 
-1. If `TARGET_COLUMN` in `config.py` is set, that column is used.
+1. If `TARGET_COLUMN` in `research/config.py` is set, that column is used.
 2. Otherwise every column is scored and the highest score wins. Ties go to the column that
    appears later in the file. Columns are rejected if they are empty, constant, continuous,
    have more than `MAX_TARGET_CLASSES` (20) values, have too many unique values for the number
@@ -154,13 +166,13 @@ the split is not stratified.
 
 ## 9. Generated files
 
-`results/`: `dataset_summary.txt`, `feature_summary.csv`, `missing_values.csv/.png`, `removed_features.csv`,
+`research/results/`: `dataset_summary.txt`, `feature_summary.csv`, `missing_values.csv/.png`, `removed_features.csv`,
 `preprocessing_decisions.txt`, `class_distribution.csv/.png`, `data_leakage_report.txt`,
 `classification_report_*.txt`, `*_confusion_matrix.png`, `*_roc_curve.png`, `auc_results.csv`,
 `*_feature_importance.csv/.png`, `overfitting_analysis.csv`, `model_comparison.csv/.png`,
 `per_class_f1.png` (multiclass only), `final_results.txt`.
 
-`models/`: `logistic_regression_model.joblib`, `random_forest_model.joblib`, `model_metadata.joblib`
+`research/models/`: `logistic_regression_model.joblib`, `random_forest_model.joblib`, `model_metadata.joblib`
 (class names, feature list, target name).
 
 Use a saved model:
@@ -174,7 +186,7 @@ codes = model.predict(new_rows)
 labels = [meta["class_names"][c] for c in codes]
 ```
 
-## 10. Configuration (`config.py`)
+## 10. Configuration (`research/config.py`)
 
 `TARGET_COLUMN`, `CSV_FILE_NAME`, `EXCLUDE_COLUMNS`, `TEST_SIZE`, `RANDOM_STATE`, `USE_CLASS_WEIGHT`,
 `N_ESTIMATORS`, `TOP_FEATURES`, and the cleaning thresholds, all documented inside the file.
@@ -183,13 +195,13 @@ labels = [meta["class_names"][c] for c in codes]
 
 A 40 MB CSV (about 300,000 rows) took roughly 4 minutes in testing, almost all of it Random Forest training,
 and produced a Random Forest model of about 165 MB. To make it faster/smaller, lower `N_ESTIMATORS`, set
-`RF_MAX_DEPTH = 20`, or raise `RF_MIN_SAMPLES_LEAF` in `config.py`.
+`RF_MAX_DEPTH = 20`, or raise `RF_MIN_SAMPLES_LEAF` in `research/config.py`.
 
 ## 12. Troubleshooting
 
 | Message | Fix |
 |---------|-----|
-| `No CSV file found` | Put the CSV in the `data` folder |
+| `No CSV file found` | Put the CSV in the `dataset` folder |
 | `Several CSV files found` | Keep one, or set `CSV_FILE_NAME` |
 | `TARGET_COLUMN ... is not a column` | Check spelling against the column list shown |
 | Wrong target auto-detected | Set `TARGET_COLUMN` |
@@ -206,95 +218,103 @@ Features for Intrusion Detection in IoMT Cybersecurity" (INFORMATIK 22(2), 2026)
 **IMPORTANT - capture-time leakage in MedSec-25.** Each attack stage was recorded in a different
 session, so the `Timestamp` column (and to a lesser degree IP addresses and ports) almost identifies the class.
 With these columns included, every model scores about 99.9-100% and the top features are timestamp parts.
-`config.py` therefore excludes `Src IP`, `Dst IP`, `Src Port`, `Dst Port` and `Timestamp`
+`research/config.py` therefore excludes `Src IP`, `Dst IP`, `Src Port`, `Dst Port` and `Timestamp`
 (`Flow ID` is removed automatically). The leakage report now also flags every date/time-derived feature
 and softer "strong single-feature predictor" cases.
 
-Steps (10,000-flow stratified sample as in the paper):
+Steps (10,000-flow stratified sample as in the paper; run every command from `research/`):
 
-1. Put the sample CSV in `data/` (only one CSV there).
+1. Put the sample CSV at `dataset/sample_10k.csv`.
 2. `python main.py` - the standard Logistic Regression vs Random Forest project.
-3. `python paper_comparison.py` - adds XGBoost, MCC, AUPRC, ANOVA/MI rankings, Kruskal-Wallis,
+3. `python experiments/paper_comparison.py` - adds XGBoost, MCC, AUPRC, ANOVA/MI rankings, Kruskal-Wallis,
    repeated splits, the compact "MI intersect ANOVA" feature core, and the leakage demonstration.
-   Outputs: `results/paper_comparison/` (CSV tables, `summary.txt`, 3 figures).
+   Outputs: `research/results/paper_comparison/` (CSV tables, `summary.txt`, 3 figures).
 
-4. `python reproduce_paper.py` - tries to reproduce the paper's sample statistics (class mix, max MI,
-   max ANOVA F) with several sampling methods. Needs the FULL MedSec-25 CSV in the folder `full_data/`
-   (not in `data/`). Output: `results/paper_comparison/reproduction_attempt.csv`.
-5. `python time_aware_experiment.py` - our extension: time-aware split (first 80% of each class's
+4. `python experiments/reproduce_paper.py` - tries to reproduce the paper's sample statistics (class mix, max MI,
+   max ANOVA F) with several sampling methods. Needs the FULL MedSec-25 CSV in `full_data/` at the repository root
+   (local only, never committed). Output: `research/results/paper_comparison/reproduction_attempt.csv`.
+5. `python experiments/time_aware_experiment.py` - our extension: time-aware split (first 80% of each class's
    timeline for training, last 20% for testing; Timestamp is used only to order rows, never as a feature) and
    Exfiltration threshold tuning (threshold chosen on a validation block, never on the test block).
-   Needs the 10,000-flow sample (with its `Timestamp` column) in `data/`.
-   Output: `results/paper_comparison/time_aware/`.
+   Needs the 10,000-flow sample (with its `Timestamp` column) in `dataset/`.
+   Output: `research/results/paper_comparison/time_aware/`.
 
 ---
 
-## 14. Full-stack deployment: Flask API + Angular app + GitHub CI/CD
+## 14. Full-stack: Flask model service + PHP API + Angular app
 
-Follows the "ML Model -> Flask -> Angular -> GitHub CI/CD" lab manual, applied to THIS project.
-The model is the Random Forest from `main.py`; the form has one number box per model feature (65 for MedSec-25).
+Architecture: **Angular (4200) -> PHP gateway (8080) -> Flask model service (5000)**.
+PHP cannot load the scikit-learn model, so the PHP layer validates requests, forwards them to the Python model service
+and returns the answer (with `"gateway": "php"` and an `X-Served-By: php-gateway` header). The model service stays the
+single source of truth for the feature list. The form has one number box per model feature (65 for MedSec-25).
 
 **Extra tools:** Node.js LTS (24 recommended; Angular 22 needs 22.22.3 or newer), Angular CLI
-(`npm install -g @angular/cli`), Git, and in `.venv`: `pip install flask requests pytest`.
+(`npm install -g @angular/cli`), PHP 8.3 (or Docker), and in `.venv`: `pip install -r ml-service/requirements.txt`.
 
-**One-time setup (project root, `.venv` active)**
+**Rebuild the model bundle (repository root, `.venv` active)**
 
 ```powershell
-python main.py                           # trains the models (sample CSV in data/)
-python backend/package_model.py          # -> backend/models/model_bundle.joblib
-python backend/make_payload.py           # -> sample flows, test payload, feature schema
-python backend/make_requirements.py      # -> backend/requirements.txt pinned to YOUR versions
-python -m pytest backend -v              # API tests (structure test passes after the frontend exists)
-ng new frontend --routing --style=css --skip-git --defaults     # answer N to the usage-data question
-python setup_frontend.py                 # fills the Angular app with our form (65 fields)
+cd research; python main.py; cd ..            # trains the models (dataset/sample_10k.csv)
+python ml-service/tools/package_model.py      # -> ml-service/models/model_bundle.joblib
+python ml-service/tools/make_payload.py       # -> dataset/sample_flows.json, ml-service/tests/fixtures/test_payload.json
+python ml-service/tools/make_requirements.py  # -> ml-service/requirements.txt pinned to YOUR versions
+python -m pytest ml-service -v                # model service tests
 ```
 
-**Daily use: three terminals**
+**Run without Docker: three terminals**
 
-| Terminal | Folder | Command | Keep open |
-|---|---|---|---|
-| 1 Flask | project root | `python backend/app.py` | yes |
-| 2 Angular | `frontend` | `ng serve --open --proxy-config proxy.conf.json` | yes |
-| 3 commands | project root | git, pytest, curl | free |
+| Terminal | Folder | Command |
+|---|---|---|
+| 1 Flask | repository root | `python ml-service/app.py` |
+| 2 PHP | repository root | `php -S 127.0.0.1:8080 -t backend-php/public backend-php/public/index.php` |
+| 3 Angular | `frontend` | `ng serve --open --proxy-config proxy.conf.json` (forwards `/api/*` to the PHP API) |
 
-Open http://localhost:4200, click an example flow, then "Run local prediction".
+Open http://localhost:4200, click an example flow, then "Run prediction".
 
-**GitHub:** `git init`, commit, create an EMPTY repository on github.com, `git remote add origin ...`, `git branch -M main`,
-`git push -u origin main`. Then Settings -> Pages -> Source -> **GitHub Actions**. The workflows in `.github/workflows/`
-run the tests/build (`ci.yml`) and publish the static Angular page (`pages.yml`).
-
-**Limits (state these in the report):** GitHub Pages hosts only the static Angular page. It cannot run Python,
-so the public page shows stored results of the example flows; live predictions need Flask running locally.
-The model is a research prototype trained on a public dataset with a random split.
+**Limits:** the model is a research prototype trained on a public dataset with a random split.
 
 ---
 
-## 15. Docker and Docker Compose (Lab 13)
+## 15. Docker Compose
 
-Needs Docker Desktop (running). From the project root:
+Needs Docker Desktop (running). From the repository root:
 
 ```powershell
-docker compose up --build          # build both images and start the stack (attached; Ctrl+C stops it)
-docker compose up -d --build       # or: start in the background
-docker compose ps                  # both containers should show "Up" (backend: healthy)
-docker compose logs -f             # follow logs
-docker compose down                # stop and remove containers and network
+docker compose build ml-service            # build the three images one at a time
+docker compose build php-api
+docker compose build frontend
+docker compose up                          # start all three containers (Ctrl+C stops); add -d for background
+docker compose ps                          # three containers Up; ml-service and php-api "healthy"
+docker images                              # the three built images
+docker compose logs -f                     # follow logs
+docker compose down                        # stop and remove containers and network
 ```
 
-Open http://localhost:4200 (Angular, running in the frontend container) and http://localhost:5000/health (Flask).
+Open http://localhost:4200 (page), http://localhost:8080/health (PHP gateway) and http://localhost:5000/health (Flask).
+PowerShell test of the PHP API:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+$body = (Get-Content ml-service\tests\fixtures\test_payload.json -Raw | ConvertFrom-Json).input | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri http://localhost:8080/predict -ContentType "application/json" -Body $body
+```
+
+PHP tests (no PHP install needed, uses the same image as the gateway):
+
+```powershell
+docker run --rm -v "${PWD}/backend-php:/app" -w /app php:8.3-cli-alpine php tests/run_tests.php
+```
 
 | File | Purpose |
 |---|---|
-| `backend/Dockerfile` | python:3.12-slim image: installs `backend/requirements.txt`, copies `app.py` and the model bundle |
-| `frontend/Dockerfile` | node:24-alpine image: `npm ci`, then the Angular dev server on 0.0.0.0:4200 |
-| `frontend/proxy.conf.docker.json` | forwards `/api/*` to `http://backend:5000` (the Compose service name) |
-| `compose.yaml` | two services, ports 5000 and 4200, backend health check, frontend waits for it |
-| `*/.dockerignore` | keeps venv, node_modules, caches, tests and datasets out of the images |
-| `.github/workflows/docker-build.yml` | CI: builds both images, then starts them and calls the API |
+| `backend-php/public/index.php`, `src/Gateway.php` | PHP API: `GET /health`, `POST /predict`, input validation, CORS, outcome-only logging |
+| `backend-php/tests/run_tests.php` | PHP tests (validation rules, 502 when the model service is down) |
+| `backend-php/Dockerfile` | php:8.3-cli-alpine image, built-in web server on port 8080 |
+| `ml-service/Dockerfile` | python:3.12-slim image of the Flask model service |
+| `frontend/Dockerfile` | node:24-alpine image: `npm ci`, Angular dev server on 0.0.0.0:4200 |
+| `frontend/proxy.conf.docker.json` | forwards `/api/*` to `http://php-api:8080` (the Compose service name) |
+| `compose.yaml` | three services, health checks, start order ml-service -> php-api -> frontend |
 
-Why the browser still calls `/api/...`: the Angular dev server (inside the frontend container) forwards the request to
-the backend by its service name, so no CORS setup is needed. Only the dev server can resolve `backend`, not the browser.
-
-What the Docker workflow proves: both images build on a clean GitHub runner, the containers start, the backend
-health check passes, and a prediction request returns a class. It does NOT prove model accuracy, production readiness
-or a public deployment. The frontend image runs the Angular development server (as in the lab), not a production server.
+The PHP image uses PHP's built-in server and the frontend image runs the Angular development server; both are replaced
+by production setups (Apache, nginx) in later phases. CI workflows are being rebuilt (`backend-ci.yml`, `frontend-ci.yml`,
+`integration-e2e.yml`).
