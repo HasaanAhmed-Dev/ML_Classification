@@ -1,0 +1,100 @@
+# Pipeline 3 - combined quality gate: build the whole stack with Docker Compose, run the end-to-end
+# tests, and only then (main branch, secrets present) deploy to EC2. A failing E2E check blocks deploy.
+name: integration-e2e
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: integration-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (docker compose + end-to-end tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: No tracked file over 50 MB
+        run: python scripts/check_file_sizes.py
+
+      - name: Create .env from .env.example
+        run: cp .env.example .env
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start the stack and wait until every service is healthy
+        run: docker compose up -d --wait --wait-timeout 180
+
+      - name: Show services and images
+        run: |
+          docker compose ps
+          docker images --filter "reference=iomt-*"
+
+      - name: End-to-end tests (register, login, catalog, predict, results, errors, CORS)
+        run: python scripts/e2e_test.py http://localhost:4200 --origin http://localhost:4200
+
+      - name: CORS check
+        run: python scripts/api_cors_test.py http://localhost:4200 --origin http://localhost:4200
+
+      - name: Container logs (on failure)
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+  deploy-gate:
+    name: deploy gate (EC2 secrets present?)
+    needs: e2e
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          if [ -n "$EC2_HOST" ] && [ -n "$EC2_USER" ] && [ -n "$EC2_SSH_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::EC2_HOST, EC2_USER or EC2_SSH_KEY is not set, so the deploy job is skipped."
+          fi
+
+  deploy:
+    name: deploy to EC2
+    needs: [e2e, deploy-gate]
+    if: needs.deploy-gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Deploy over SSH (runs deploy/deploy.sh on the server)
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+          ssh -i ~/.ssh/ec2_key -o StrictHostKeyChecking=accept-new "$EC2_USER@$EC2_HOST" \
+            'cd ~/ML_Classification && git pull --ff-only && bash deploy/deploy.sh'

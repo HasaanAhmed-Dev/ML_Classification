@@ -6,7 +6,8 @@ Run from the repository root:   python ml-service/tools/make_payload.py
 Creates (all contain ONLY the model's feature columns - no IP addresses, no timestamps):
   ml-service/tests/fixtures/test_payload.json   one valid input + expected class, used by the tests
   dataset/sample_flows.json                     one example flow per class + the model's prediction
-                                                (seed for the PHP catalog and the Angular examples)
+  backend-php/database/seed_flows.json          identical copy: the PHP API seeds its flow catalog from it
+                                                (inside its own Docker build context)
 """
 import json
 import sys
@@ -24,6 +25,7 @@ CLASSES = BUNDLE["class_names"]
 TARGET = BUNDLE["target"]
 TEST_PAYLOAD = SERVICE / "tests" / "fixtures" / "test_payload.json"
 SAMPLE_FLOWS = ROOT / "dataset" / "sample_flows.json"
+PHP_SEED = ROOT / "backend-php" / "database" / "seed_flows.json"
 
 
 def find_sample_csv():
@@ -56,14 +58,15 @@ def main():
         flows.append({"label": cls, "values": values, "prediction": names[int(p.argmax())],
                       "confidence": float(p.max()),
                       "probabilities": {n: float(v) for n, v in zip(names, p)}})
-    SAMPLE_FLOWS.write_text(json.dumps(flows, indent=2), encoding="utf-8")
+    for target in (SAMPLE_FLOWS, PHP_SEED):
+        target.write_text(json.dumps(flows, indent=2), encoding="utf-8")
 
     # the test payload = the Reconnaissance (or first) example + its expected result
     test = next((f for f in flows if f["label"].lower().startswith("recon")), flows[0])
     payload = {"input": test["values"], "expected_prediction": test["prediction"]}
     TEST_PAYLOAD.parent.mkdir(parents=True, exist_ok=True)
     TEST_PAYLOAD.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"Wrote {SAMPLE_FLOWS.relative_to(ROOT)} and {TEST_PAYLOAD.relative_to(ROOT)}")
+    print(f"Wrote {SAMPLE_FLOWS.relative_to(ROOT)}, {PHP_SEED.relative_to(ROOT)} and {TEST_PAYLOAD.relative_to(ROOT)}")
     for f in flows:
         print(f"  {f['label']:<18} -> predicted {f['prediction']:<18} ({f['confidence']:.2f})")
 

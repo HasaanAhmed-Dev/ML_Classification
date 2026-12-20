@@ -1,0 +1,24 @@
+<main class="page">
+  <p><a routerLink="/results">&larr; Back to my results</a></p>
+  @if (loading()) {
+    <p aria-live="polite">Loading result...</p>
+  } @else if (result(); as r) {
+    <h1>Result #{{ r.id }}: {{ r.prediction }}</h1>
+    <p class="muted">{{ r.created_at | date: 'yyyy-MM-dd HH:mm' : 'UTC' }} UTC · model {{ r.model_version ?? 'n/a' }} ·
+      @if (r.flow_id) { <a [routerLink]="['/flows', r.flow_id]">catalog flow #{{ r.flow_id }}</a> } @else { custom input }</p>
+    <section class="card">
+      <h2>Confidence {{ r.confidence * 100 | number: '1.1-1' }}%</h2>
+      <app-probability-bars [probabilities]="r.probabilities" />
+    </section>
+    <details class="card">
+      <summary>Submitted features ({{ (r.features | keyvalue: keepOrder).length }})</summary>
+      <div class="features">
+        @for (item of r.features | keyvalue: keepOrder; track item.key) {
+          <div><span>{{ item.key }}</span><span>{{ item.value }}</span></div>
+        }
+      </div>
+    </details>
+  } @else {
+    <p class="error" role="alert">{{ error() || 'Result not found.' }}</p>
+  }
+</main>

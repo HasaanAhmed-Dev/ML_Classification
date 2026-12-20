@@ -1,0 +1,32 @@
+<main class="page">
+  <p><a routerLink="/flows">&larr; Back to catalog</a></p>
+  @if (loading()) {
+    <p aria-live="polite">Loading flow...</p>
+  } @else if (flow(); as f) {
+    <h1>Flow #{{ f.id }}: {{ f.label }}</h1>
+    <section class="card">
+      <h2>Stored model prediction</h2>
+      <p>{{ f.prediction }} ({{ f.confidence * 100 | number: '1.1-1' }}%)</p>
+      <app-probability-bars [probabilities]="f.probabilities" />
+      <button type="button" class="primary" (click)="runPrediction()" [disabled]="predicting()">
+        {{ predicting() ? 'Running...' : 'Run prediction' }}
+      </button>
+    </section>
+    @if (error()) {
+      <p class="error" role="alert">{{ error() }}</p>
+    }
+    @if (result(); as r) {
+      <app-prediction-card [result]="r" />
+    }
+    <section class="card">
+      <h2>Features ({{ (f.features | keyvalue: keepOrder).length }})</h2>
+      <div class="features">
+        @for (item of f.features | keyvalue: keepOrder; track item.key) {
+          <div><span>{{ item.key }}</span><span>{{ item.value }}</span></div>
+        }
+      </div>
+    </section>
+  } @else {
+    <p class="error" role="alert">{{ error() || 'Flow not found.' }}</p>
+  }
+</main>

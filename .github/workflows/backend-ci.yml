@@ -1,0 +1,83 @@
+# Pipeline 1 - backend: PHP API + Python ML service. Runs only when backend files change.
+name: backend-ci
+
+on:
+  push:
+    paths: ['backend-php/**', 'ml-service/**', '.github/workflows/backend-ci.yml']
+  pull_request:
+    paths: ['backend-php/**', 'ml-service/**', '.github/workflows/backend-ci.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: php (lint, phpstan, phpunit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend-php
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, pdo_sqlite, mbstring
+          tools: composer:v2
+          coverage: none
+
+      - name: Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('backend-php/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - run: composer validate --strict
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: php -l (syntax of every PHP file)
+        run: composer lint
+      - name: PHPStan (level 6)
+        run: composer stan
+      - name: PHPUnit
+        run: vendor/bin/phpunit --log-junit reports/phpunit-junit.xml
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phpunit-junit
+          path: backend-php/reports/phpunit-junit.xml
+          if-no-files-found: ignore
+
+  ml-service:
+    name: ml-service (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ml-service/requirements-dev.txt
+
+      - run: pip install -r ml-service/requirements-dev.txt
+      - run: python -m pytest ml-service -v --junitxml=ml-service-junit.xml
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ml-service-junit
+          path: ml-service-junit.xml
+          if-no-files-found: ignore

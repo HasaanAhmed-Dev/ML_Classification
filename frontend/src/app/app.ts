@@ -1,81 +1,35 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
-import { FEATURES } from './feature-schema';
-import { SAMPLE_FLOWS } from './sample-flows';
-import { PredictionResponse, PredictionService } from './prediction.service';
+import { Component, effect, inject } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AuthService } from './core/auth.service';
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive],
   templateUrl: './app.html',
-  styleUrl: './app.css',
+  styles: `
+    header { background: #1e3a5f; color: #fff; }
+    nav { max-width: 1100px; margin: 0 auto; padding: .7rem 1.5rem; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+    nav a { color: #dbe7f5; text-decoration: none; }
+    nav a.active { color: #fff; font-weight: 600; text-decoration: underline; }
+    .brand { font-weight: 700; color: #fff; margin-right: auto; }
+    .user { font-size: .85rem; color: #dbe7f5; }
+    header button { background: transparent; color: #fff; border-color: #dbe7f5; padding: .3rem .7rem; }
+  `,
 })
 export class App {
-  readonly fields = FEATURES;
-  readonly samples = SAMPLE_FLOWS;
-
-  values: Record<string, number | string | null> = {};
-  readonly loadedSample = signal<number | null>(null);
-  readonly loading = signal(false);
-  readonly error = signal('');
-  readonly result = signal<PredictionResponse | null>(null);
-  readonly bars = computed(() => {
-    const r = this.result();
-    if (!r) return [];
-    return Object.entries(r.probabilities)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  });
-
-  private api = inject(PredictionService);
+  protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
 
   constructor() {
-    this.clear();
-  }
-
-  loadSample(index: number) {
-    const sample = this.samples[index];
-    for (const f of this.fields) this.values[f.name] = sample.values[f.name];
-    this.loadedSample.set(index);
-    this.result.set(null);
-    this.error.set('');
-  }
-
-  clear() {
-    for (const f of this.fields) this.values[f.name] = null;
-    this.loadedSample.set(null);
-    this.result.set(null);
-    this.error.set('');
-  }
-
-  submit() {
-    this.error.set('');
-    this.result.set(null);
-
-    const payload: Record<string, number> = {};
-    for (const f of this.fields) {
-      const raw = this.values[f.name];
-      if (raw === null || raw === '' || raw === undefined) {
-        this.error.set(`Enter a value for "${f.label}"`);
-        return;
+    // After a page reload the token is restored from sessionStorage; fetch the user's details once.
+    effect(() => {
+      if (this.auth.isLoggedIn() && this.auth.user() === null) {
+        this.auth.loadUser().subscribe({ error: () => undefined });
       }
-      const numeric = Number(raw);
-      if (!Number.isFinite(numeric)) {
-        this.error.set(`Invalid number for "${f.label}"`);
-        return;
-      }
-      payload[f.name] = numeric;
-    }
-
-    this.loading.set(true);
-    this.api.predict(payload).subscribe({
-      next: response => { this.result.set(response); this.loading.set(false); },
-      error: err => {
-        this.loading.set(false);
-        this.error.set(err.status === 0
-          ? 'Cannot reach the API. Is the PHP API running and Angular started with --proxy-config proxy.conf.json?'
-          : `API error ${err.status}: ` + (err.error?.error || err.message || 'see the API logs'));
-      },
     });
+  }
+
+  logout(): void {
+    this.auth.logout().subscribe(() => void this.router.navigate(['/login']));
   }
 }
