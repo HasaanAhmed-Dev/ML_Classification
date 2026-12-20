@@ -120,7 +120,7 @@ Until P7 there is intentionally **no CI workflow** (old ones deleted, new ones n
 ## 9. Result (applied after approval)
 
 - Commits on `feature/p1-cleanup`: `41b7bed` restructure (33 renames, 31 deletions), `1d0932e` path fixes.
-- Tracked files: **94 -> 67** (incl. this log, `CAPSTONE_PLAN.md`, `dataset/README.md`).
+- Tracked files: **94 -> 66** (incl. this log, `CAPSTONE_PLAN.md`, `dataset/README.md`).
 - `python -m pytest ml-service -v`: 6 passed (scikit-learn InconsistentVersionWarning: bundle pickled with 1.8.0, local 1.9.1; fixed in P3).
 - `research/main.py` resolves `dataset/sample_10k.csv` correctly; the real run is pending until the owner supplies the file.
 - Still over 50 MB: `ml-service/models/model_bundle.joblib` (63.4 MB), replaced by a retrained small bundle in P3.
