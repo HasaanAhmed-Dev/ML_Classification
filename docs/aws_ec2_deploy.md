@@ -1,6 +1,6 @@
 # Deploying to AWS EC2
 
-Target: one Ubuntu 24.04 EC2 instance running the three containers with Docker Compose.
+Target: one Ubuntu EC2 instance (24.04 LTS or newer; deployed and tested on Ubuntu 26.04, t3.small, Sydney region) running the three containers with Docker Compose.
 Only the nginx frontend is reachable from the internet (port 80); php-api and ml-service stay on the internal
 Docker network `iomt-net`.
 
@@ -16,7 +16,7 @@ EC2 -> **Launch instance**:
 | Setting | Value |
 |---|---|
 | Name | `iomt-capstone` |
-| AMI | **Ubuntu Server 24.04 LTS** (64-bit x86) |
+| AMI | **Ubuntu Server** 24.04 LTS or newer (64-bit x86); the console default 26.04 works |
 | Instance type | **t3.small** (2 vCPU, 2 GiB). Free tier only: `t3.micro` also works (the setup script adds 4 GB swap), but builds are slower |
 | Key pair | **Create new key pair**: name `iomt-key`, type RSA, format `.pem`. Save it **outside the repository**, e.g. `C:\Users\<you>\.ssh\iomt-key.pem` |
 | Network settings | **Create security group** `iomt-sg` (rules in section 2) |
