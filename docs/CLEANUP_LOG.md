@@ -103,8 +103,8 @@ Until P7 there is intentionally **no CI workflow** (old ones deleted, new ones n
 
 | Item | Status |
 |---|---|
-| `dataset/sample_10k.csv` | **you supply it** (see the warning below) |
-| `make_sample.py` | not in the repo or its history; please supply your own copy for `dataset/` (P2) |
+| `dataset/sample_10k.csv` | owner had no separate sample (the old file was the full dataset); regenerated from the official Kaggle file by the new `dataset/make_sample.py` (owner decision) |
+| `make_sample.py` | not in the repo or its history; rewritten as `dataset/make_sample.py` following the documented method (seed 42) |
 | `full_time_aware_audit.py` | not in the repo or its history; please supply it, or it will be left out of `research/experiments/` |
 | `ansible/`, `deploy/`, `scripts/` | do not exist in the repo; created in P8-P10 |
 
@@ -122,6 +122,6 @@ Until P7 there is intentionally **no CI workflow** (old ones deleted, new ones n
 - Commits on `feature/p1-cleanup`: `41b7bed` restructure (33 renames, 31 deletions), `1d0932e` path fixes.
 - Tracked files: **94 -> 66** (incl. this log, `CAPSTONE_PLAN.md`, `dataset/README.md`).
 - `python -m pytest ml-service -v`: 6 passed (scikit-learn InconsistentVersionWarning: bundle pickled with 1.8.0, local 1.9.1; fixed in P3).
-- `research/main.py` resolves `dataset/sample_10k.csv` correctly; the real run is pending until the owner supplies the file.
+- `research/main.py` on `dataset/sample_10k.csv`: completed in 16.1 s, 7,138 train / 1,785 test rows; macro F1 LR 0.7018, RF 0.8408. RF model 2.2 MB (the old 51.8 MB model came from the full 554k-row file).
 - Still over 50 MB: `ml-service/models/model_bundle.joblib` (63.4 MB), replaced by a retrained small bundle in P3.
-- Local `data/sample_10k.csv` (full file) not moved: no decision given.
+- Full MedSec-25.csv moved (local only) to `full_data/MedSec-25.csv`. Local `data/sample_10k.csv` is an identical copy; still on disk, git-ignored.
