@@ -1,0 +1,3 @@
+---
+collections:
+  - name: community.docker   # provides the community.docker.docker connection plugin (docker exec)

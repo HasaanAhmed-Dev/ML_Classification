@@ -1,5 +1,29 @@
 # ML Classification Project (Logistic Regression vs Random Forest)
 
+## How to run the project (Docker Desktop)
+
+Start Docker Desktop and wait until it says "Engine running". Then, in PowerShell in the project folder:
+
+```powershell
+cd D:\ML_Classification_Project
+copy .env.example .env                 # first time only (skip if .env already exists)
+docker compose up -d --build --wait    # build (if needed) and start all 3 containers
+```
+
+Open **http://localhost:4200**, click "Need an account? Register" the first time, then sign in.
+
+| Task | Command |
+|---|---|
+| Check that everything is healthy | `docker compose ps` |
+| Run the end-to-end test | `python scripts/e2e_test.py` |
+| See the logs | `docker compose logs -f` (Ctrl+C to leave) |
+| Stop the project (accounts and results are kept) | `docker compose down` |
+| Stop and delete all saved accounts/results | `docker compose down -v` |
+| Start again later (no code changes) | `docker compose up -d --wait` |
+
+If the build fails with a Docker Desktop storage error, build one image at a time:
+`docker compose build ml-service`, `docker compose build php-api`, `docker compose build frontend`, then `docker compose up -d --wait`.
+
 > **Repository layout (restructured in Phase P1, see `docs/CLEANUP_LOG.md`; this README is fully rewritten in P12):**
 >
 > | Folder | Content |
