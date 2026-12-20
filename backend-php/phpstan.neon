@@ -1,0 +1,9 @@
+parameters:
+    level: 6
+    paths:
+        - src
+        - public
+        - database
+        - tests
+    excludePaths:
+        - tests/Support/fake_ml_server.php

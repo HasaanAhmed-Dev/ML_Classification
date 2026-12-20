@@ -1,0 +1,40 @@
+{
+    "name": "iomt/backend-php",
+    "description": "PHP REST API for the IoMT intrusion-detection system: users, flow catalog, predictions via the ML service, saved results.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ext-pdo": "*",
+        "ext-pdo_sqlite": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "App\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.3.0"
+        },
+        "sort-packages": true,
+        "optimize-autoloader": true
+    },
+    "scripts": {
+        "lint": "find src public database tests -name '*.php' -print0 | xargs -0 -n1 php -l",
+        "stan": "phpstan analyse --no-progress --memory-limit=512M",
+        "test": "phpunit",
+        "seed": "php database/seed.php"
+    },
+    "require-dev": {
+        "phpstan/phpstan": "^2.4",
+        "phpunit/phpunit": "^12.5"
+    }
+}

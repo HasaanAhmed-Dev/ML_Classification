@@ -270,7 +270,7 @@ python -m pytest ml-service -v                # model service tests
 | Terminal | Folder | Command |
 |---|---|---|
 | 1 Flask | repository root | `python ml-service/app.py` |
-| 2 PHP | repository root | `php -S 127.0.0.1:8080 -t backend-php/public backend-php/public/index.php` |
+| 2 PHP | `backend-php` | `composer install`, then `php -S 127.0.0.1:8080 -t public public/index.php` |
 | 3 Angular | `frontend` | `ng serve --open --proxy-config proxy.conf.json` (forwards `/api/*` to the PHP API) |
 
 Open http://localhost:4200, click an example flow, then "Run prediction".
@@ -303,22 +303,23 @@ $body = (Get-Content ml-service\tests\fixtures\test_payload.json -Raw | ConvertF
 Invoke-RestMethod -Method Post -Uri http://localhost:8080/predict -ContentType "application/json" -Body $body
 ```
 
-PHP tests (no PHP install needed, uses the same image as the gateway):
+PHP quality gate (no local PHP needed): `php -l`, PHPStan level 6 and PHPUnit run inside the image's `test` stage:
 
 ```powershell
-docker run --rm -v "${PWD}/backend-php:/app" -w /app php:8.3-cli-alpine php tests/run_tests.php
+docker build --target test ./backend-php
 ```
+With PHP 8.3 + Composer installed: `cd backend-php; composer install; composer lint; composer stan; composer test`.
 
 | File | Purpose |
 |---|---|
-| `backend-php/public/index.php`, `src/Gateway.php` | PHP API: `GET /health`, `POST /predict`, input validation, CORS, outcome-only logging |
-| `backend-php/tests/run_tests.php` | PHP tests (validation rules, 502 when the model service is down) |
-| `backend-php/Dockerfile` | php:8.3-cli-alpine image, built-in web server on port 8080 |
+| `backend-php/` | Composer app (PSR-4 `App\\`): register/login (bearer tokens), flow catalog, predictions via the ML service, saved results; SQLite; CORS; outcome-only logging |
+| `backend-php/tests/` | PHPUnit unit + HTTP-level tests (in-memory SQLite, fake ML service) |
+| `backend-php/Dockerfile` | multi-stage: composer -> `test` (lint, PHPStan, PHPUnit) -> `php:8.3-apache` runtime (non-root, port 8080) |
 | `ml-service/Dockerfile` | python:3.12-slim image of the Flask model service |
 | `frontend/Dockerfile` | node:24-alpine image: `npm ci`, Angular dev server on 0.0.0.0:4200 |
 | `frontend/proxy.conf.docker.json` | forwards `/api/*` to `http://php-api:8080` (the Compose service name) |
 | `compose.yaml` | three services, health checks, start order ml-service -> php-api -> frontend |
 
-The PHP image uses PHP's built-in server and the frontend image runs the Angular development server; both are replaced
-by production setups (Apache, nginx) in later phases. CI workflows are being rebuilt (`backend-ci.yml`, `frontend-ci.yml`,
+The frontend image still runs the Angular development server; nginx replaces it in P6. Until the login pages exist (P5),
+the Angular form cannot call `/predict`, because the PHP API now requires a bearer token. CI workflows are being rebuilt (`backend-ci.yml`, `frontend-ci.yml`,
 `integration-e2e.yml`).
