@@ -252,7 +252,8 @@ and returns the answer (with `"gateway": "php"` and an `X-Served-By: php-gateway
 single source of truth for the feature list. The form has one number box per model feature (65 for MedSec-25).
 
 **Extra tools:** Node.js LTS (24 recommended; Angular 22 needs 22.22.3 or newer), Angular CLI
-(`npm install -g @angular/cli`), PHP 8.3 (or Docker), and in `.venv`: `pip install -r ml-service/requirements.txt`.
+(`npm install -g @angular/cli`), PHP 8.3 (or Docker), and in `.venv`: `pip install -r ml-service/requirements-dev.txt`
+(scikit-learn is pinned to the version that trained the bundle; a different version cannot reliably load it).
 
 **Rebuild the model bundle (repository root, `.venv` active)**
 
