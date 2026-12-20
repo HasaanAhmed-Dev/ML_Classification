@@ -1,0 +1,546 @@
+% Journal manuscript (IEEEtran, journal mode). Compile with pdfLaTeX + BibTeX (Overleaf: default settings).
+\documentclass[journal]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+\begin{document}
+
+\title{Random Splits Overstate Intrusion Detection on MedSec-25: A Time-Aware Validity Audit of an IoMT Benchmark with a Reproducible Multi-Tier Deployment}
+
+\author{M.~Hasaan~Ahmed% <-this % stops a space
+\thanks{M.~Hasaan Ahmed (Roll No.~232055, BSSE VII-A) is with the \todo{Department}, \todo{University}, \todo{City, Country} (e-mail: \todo{email}).}%
+\thanks{Supervisor: \todo{name}. Code, data sample and deployment scripts: \url{https://github.com/HasaanAhmed-Dev/ML_Classification}.}}
+
+\markboth{\todo{Journal name}, Vol.~XX, No.~X, 2026}%
+{Ahmed: Time-Aware Validity Audit of the MedSec-25 IoMT Benchmark}
+
+\maketitle
+
+% ============================================================================ ABSTRACT (about 240 words)
+\begin{abstract}
+Intrusion detection for the Internet of Medical Things (IoMT) is increasingly evaluated on MedSec-25, a public dataset of 554,534 network flows labelled with four attack stages and benign traffic. Previous work either characterised its features statistically or reported macro F1 scores above 0.95 with random train--test splits, but did not ask whether those scores reflect attack behaviour or the capture session in which each class was recorded. This paper answers that question with a staged validity audit and packages the model as a reproducible, tested system. The audit trains Logistic Regression, Random Forest and XGBoost under four experimental stages: a leakage-controlled baseline, repeated random splits with imbalance-aware metrics, a time-aware split that tests every class on the last fifth of its own timeline, and a confirmation on 138,612 flows of the full dataset. Including timestamps and addresses as features yields perfect scores for every model, which shows that the classes are separable by capture context alone. After these columns are removed, XGBoost reaches a macro F1 of $0.853 \pm 0.018$ on random splits, but only 0.725 under the time-aware split. On the full data with ports kept, macro F1 falls from 0.941 to 0.672 and Exfiltration recall falls from 0.959 to 0.053. The baseline study's very low feature-relevance scores are reproduced only when labels are shuffled. The model is served by a Flask microservice behind a PHP API and an Angular interface, validated by three independent CI pipelines, deployed on AWS EC2 and configured with Ansible.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Internet of Medical Things, intrusion detection, MedSec-25, data leakage, time-aware evaluation, machine learning, reproducibility, DevOps.
+\end{IEEEkeywords}
+
+% ============================================================================ 1 INTRODUCTION
+\section{Introduction}
+\IEEEPARstart{H}{ospitals} and home-care services now rely on networked medical devices that measure heart activity, brain signals, respiration and environmental conditions, and that forward these readings over ordinary IP networks to gateways, clinical dashboards and cloud services. This Internet of Medical Things (IoMT) brings clear clinical value, because it allows continuous monitoring outside the ward and faster reaction to deterioration, but it also places safety-relevant equipment on networks that were not designed for adversarial conditions. Many IoMT devices run lightweight firmware, cannot host endpoint protection, and stay in service for years without patches. An attacker who reaches such a network can map it, gain a foothold on a weak node, move laterally towards more valuable systems and finally exfiltrate patient data. Surveys of IoMT security therefore identify network-level monitoring as one of the few defences that can be added without modifying the devices themselves \cite{ghubaish2021recent}.
+
+Network intrusion detection systems (NIDS) that learn from labelled flow records are the most common research response to this need. A flow-based NIDS summarises each connection by statistics such as packet counts, byte volumes, inter-arrival times and TCP flag counts, and a classifier then decides whether the flow is benign or belongs to an attack. The quality of such a system is judged almost entirely by its performance on benchmark datasets. For IoMT, several datasets have been published in recent years, including WUSTL-EHMS-2020 \cite{hady2020wustl}, ECU-IoHT \cite{ahmed2021ecuioht} and CICIoMT2024 \cite{dadkhah2024ciciomt}. The most recent addition is MedSec-25 \cite{almobaideen2025medsec,abdullah2025kaggle}, which records traffic from a laboratory that imitates a healthcare environment and labels each flow with one of four stages of a multi-step attack, aligned with the MITRE ATT\&CK framework \cite{strom2018mitre}, or as benign. Because it describes the progression of an intrusion rather than isolated attack types, MedSec-25 is attractive for research on stage-aware detection.
+
+Early studies of MedSec-25 fall into two groups. Hananto et al. \cite{hananto2026characterization} characterise its traffic features with ANOVA, mutual information and non-parametric tests on a 10,000-flow sample, but do not train or evaluate any classifier. Other authors train classifiers on the dataset and report very high scores, for example a macro F1 of 97.83\% for an interpretable Tsetlin Machine \cite{jaiswal2026ondevice} and strong multi-class results for explainable tree ensembles \cite{acikgozoglu2026explainable}. These results are encouraging, but they rest on an assumption that is rarely tested: that a random split of the flows into training and test sets is a valid estimate of how the detector would perform on new traffic.
+
+The stage labels make this question more pressing than for datasets with isolated attack types. A stage-aware detector is meant to tell a defender not only that an attack is under way, but how far it has progressed, so that the response can be proportionate: a reconnaissance scan calls for monitoring, whereas lateral movement or exfiltration calls for isolation of hosts and incident handling. The value of such a detector therefore depends on its ability to recognise each stage when it occurs in new traffic, and above all the late and most damaging stages, which are also the rarest in the data. A model that recognises the stages only within the recording in which they were captured would provide no such early warning in practice.
+
+This assumption is the research problem addressed in this paper. Research on other security datasets has shown that random splits can hide temporal and contextual leakage, so that a model learns properties of the data collection instead of properties of the attack \cite{arp2022dos,pendlebury2019tesseract,kapoor2023leakage}. MedSec-25 is especially exposed to this risk. Our inspection of the published file shows that each class was captured in its own session: the benign traffic was recorded on 31 May 2022, whereas the four attack stages were recorded on separate days in April 2025, and the time windows of the classes never overlap. Under these conditions a timestamp, an IP address or even a port range can identify the class, and flows recorded within the same few minutes appear in both the training and the test partition of a random split. The research gap is therefore clear. No published study of MedSec-25 has measured how much of the reported performance survives when such capture-context information is removed and when the test data come from a later period than the training data, and no study has examined whether the statistics of the baseline characterisation can be reproduced from the public file.
+
+The motivation is practical as well as methodological. A detector that appears to recognise exfiltration with 96\% recall in the laboratory but misses it almost completely on later traffic would give a hospital false confidence at exactly the stage where patient data leave the network. Before any architecture for MedSec-25 can be compared fairly, the community needs evidence about which evaluation protocol is meaningful. In addition, intrusion detection research is often difficult to reproduce, because code, data subsets and trained models are not published in an executable form \cite{kapoor2023leakage,apruzzese2023sok}. The present work was therefore carried out together with a software engineering effort that turns the experiments and the final model into a containerised, continuously tested and deployable system. Treating the research artefact as software has a methodological benefit as well: the same preprocessing, feature list and model are used in the experiments and in the deployed service, so that a claim made in the paper can be checked by running the system rather than by trusting a description of it.
+
+The study is guided by three research questions. The first asks how well conventional classifiers detect the attack stages of MedSec-25 once identifier and capture-context columns are removed. The second asks how much of this performance survives when each class is tested on traffic recorded later than its training traffic, and whether the answer changes between a small sample and the full dataset. The third asks whether the published characterisation of the dataset can be reproduced from the public file.
+
+This paper makes four contributions. First, it provides a leakage-controlled baseline for MedSec-25 with three model families, Logistic Regression, Random Forest and XGBoost, evaluated with imbalance-aware metrics, namely macro F1, the Matthews correlation coefficient (MCC) and the area under the precision--recall curve (AUPRC), over repeated random splits. Second, it delivers a time-aware validity audit, the main contribution of the work: a per-class chronological split that trains on the first 80\% of each class's timeline and tests on the last 20\%, applied both to a documented 10,000-flow sample and to 138,612 flows drawn systematically from the full dataset. The audit quantifies how strongly random splits overstate performance and identifies Exfiltration as the stage that collapses. Third, it attempts to reproduce the statistics of the baseline characterisation and shows that its very low relevance scores are reproduced only when class labels are shuffled. Fourth, it publishes a reproducible research artefact: the sample, the code and a 2.3~MB model are served by a Flask microservice behind a PHP API and an Angular interface, validated by three independent continuous integration pipelines, deployed with Docker Compose on Amazon EC2 and configured with an idempotent Ansible playbook.
+
+Fig.~\ref{fig:framework} summarises the research framework. The remainder of the paper is organised as follows. Section~\ref{sec:related} reviews related work, Section~\ref{sec:method} describes the methodology, Section~\ref{sec:data} presents the dataset and the four experimental stages, and Section~\ref{sec:results} reports the results. Section~\ref{sec:devops} describes the system architecture, DevOps pipeline and reproducibility measures. Section~\ref{sec:discussion} discusses the findings, Section~\ref{sec:limitations} states limitations and future work, and Section~\ref{sec:conclusion} concludes.
+
+\begin{figure*}[!t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.05cm, text width=2.55cm, fill=#1},
+  box/.default=white,
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  lane/.style={draw=gray!60, dashed, rounded corners=4pt, inner sep=5pt}]
+  % data
+  \node[box=blue!8] (full) {MedSec-25\\554,534 flows, 84 columns};
+  \node[box=blue!8, right=0.55cm of full] (sample) {Stratified 10k sample\\(seed 42)};
+  \node[box=blue!8, right=0.55cm of sample] (clean) {Leakage control\\IDs, time, IPs, ports\\removed; 65 features};
+  \node[box=blue!8, right=0.55cm of clean] (stats) {Feature analysis\\ANOVA F, MI,\\Kruskal--Wallis};
+  \node[box=blue!8, right=0.55cm of stats] (models) {LR, RF, XGBoost\\class-balanced};
+  % stages
+  \node[box=orange!12, below=0.75cm of full] (s1) {Stage 1\\Baseline LR/RF\\random 80/20};
+  \node[box=orange!12, right=0.55cm of s1] (s2) {Stage 2\\+XGBoost, MCC,\\AUPRC, 5 seeds};
+  \node[box=orange!12, right=0.55cm of s2] (s3) {Stage 3\\Time-aware split\\on 10k sample};
+  \node[box=orange!12, right=0.55cm of s3] (s4) {Stage 4\\Full-data audit\\138,612 flows};
+  \node[box=orange!12, right=0.55cm of s4] (rep) {Reproduction of\\baseline statistics};
+  % system
+  \node[box=gray!12, below=0.75cm of s1] (finding) {Validity finding,\\deployed model};
+  \node[box=green!10, right=0.55cm of finding] (bundle) {Model bundle\\2.3 MB, pinned\\scikit-learn};
+  \node[box=green!10, right=0.55cm of bundle] (svc) {Flask ML service\\+ PHP API\\+ Angular UI};
+  \node[box=green!10, right=0.55cm of svc] (ci) {Docker Compose,\\3 CI pipelines,\\E2E tests};
+  \node[box=green!10, right=0.55cm of ci] (ops) {AWS EC2 deploy,\\Ansible\\configuration};
+  % arrows inside the lanes
+  \draw[arr] (full) -- (sample); \draw[arr] (sample) -- (clean); \draw[arr] (clean) -- (stats); \draw[arr] (stats) -- (models);
+  \draw[arr] (s1) -- (s2); \draw[arr] (s2) -- (s3); \draw[arr] (s3) -- (s4); \draw[arr] (s4) -- (rep);
+  \draw[arr] (finding) -- (bundle); \draw[arr] (bundle) -- (svc); \draw[arr] (svc) -- (ci); \draw[arr] (ci) -- (ops);
+  \begin{scope}[on background layer]
+    \node[lane, fit=(full)(models), label={[font=\scriptsize\itshape]left:Data}] (ldata) {};
+    \node[lane, fit=(s1)(rep), label={[font=\scriptsize\itshape]left:Evaluation}] (leval) {};
+    \node[lane, fit=(finding)(ops), label={[font=\scriptsize\itshape]left:Delivery}] (ldeliv) {};
+  \end{scope}
+  % arrows between the lanes
+  \draw[arr, very thick, gray] (ldata.south) -- (leval.north);
+  \draw[arr, very thick, gray] (leval.south) -- (ldeliv.north);
+\end{tikzpicture}
+\caption{Research framework. The data lane prepares a leakage-controlled feature set; the evaluation lane runs four experimental stages and the reproduction of the baseline statistics; the delivery lane packages the model as a tested, containerised and deployed system.}
+\label{fig:framework}
+\end{figure*}
+
+% ============================================================================ 2 RELATED WORK
+\section{Related Work}\label{sec:related}
+
+\subsection{Security of the Internet of Medical Things}
+The security of IoMT systems differs from that of general IT systems because availability and integrity failures can affect patient safety, devices are heterogeneous and constrained, and regulation limits how quickly software can be changed. Ghubaish et al. \cite{ghubaish2021recent} survey attacks on the collection, transmission and storage of medical data and argue for layered frameworks in which network monitoring complements cryptographic and access-control mechanisms. Their analysis motivates detection approaches that observe traffic passively, because they can be deployed without touching certified medical devices. This is also the setting assumed by flow-based intrusion detection, in which each connection is summarised by statistics that a classifier can evaluate at the network edge.
+
+\subsection{Intrusion Detection Datasets for IoT and IoMT}
+Supervised NIDS research depends on labelled datasets, and several have been published for healthcare and adjacent IoT settings. Hady et al. \cite{hady2020wustl} built an enhanced healthcare monitoring testbed and released WUSTL-EHMS-2020, which combines network flow metrics with patient biometrics. Their comparison shows that joining both feature types improves detection of man-in-the-middle and data-injection attacks, but the dataset is small, with about 16,000 records and only two attack types. Ahmed et al. \cite{ahmed2021ecuioht} published ECU-IoHT, a testbed dataset of ARP spoofing, denial-of-service, port scanning and Smurf attacks against Internet of Health Things devices, and found that nearest-neighbour anomaly detectors performed best on it. Dadkhah et al. \cite{dadkhah2024ciciomt} released CICIoMT2024, which covers 18 attacks against 40 real and simulated IoMT devices over Wi-Fi, MQTT and Bluetooth and is organised into five attack categories. Outside healthcare, Edge-IIoTset \cite{ferrag2022edge} and CICIoT2023 \cite{neto2023ciciot} provide large IoT and industrial IoT benchmarks with fourteen and thirty-three attacks, respectively. These datasets differ in scale and protocol coverage, but nearly all of them describe attacks as independent categories rather than as stages of one intrusion.
+
+MedSec-25 \cite{almobaideen2025medsec,abdullah2025kaggle} fills this gap. It was produced in a healthcare IoT laboratory with Raspberry Pi nodes connected to ECG, EEG, respiration and environmental sensors, and flow features were extracted in the CICFlowMeter tradition of time-related flow statistics \cite{drapergil2016characterization}. Its 554,534 flows are labelled with the four stages Reconnaissance, Initial access, Lateral movement and Exfiltration, and with Benign. The dataset is strongly imbalanced, since Reconnaissance accounts for 72.4\% of the flows and Benign for only 2.2\%, which makes accuracy an unreliable measure on its own \cite{he2009learning}.
+
+\subsection{Machine-Learning Studies on MedSec-25 and Related IoMT Data}
+The first characterisation of MedSec-25 is the study by Hananto et al. \cite{hananto2026characterization}, which is the baseline of this paper. The authors draw a stratified 10,000-flow sample, examine class balance, rank features by ANOVA F-score and mutual information, apply the Kruskal--Wallis test and visualise distributions with violin plots. They recommend an auditable pre-filter followed by a non-linear classifier and name MCC and AUPRC as suitable metrics, but they do not report classifier results. Jaiswal et al. \cite{jaiswal2026ondevice} train an interpretable Tsetlin Machine on MedSec-25, report a macro F1 of 97.83\% and demonstrate on-device inference on a Raspberry Pi; the same group reports 99.5\% binary and 90.7\% multi-class accuracy on CICIoMT2024 \cite{jaiswal2026tsetlin}. A\c{c}{\i}kg{\"o}zo{\u{g}}lu \cite{acikgozoglu2026explainable} proposes an explainable machine-learning framework for five-class detection on MedSec-25. These studies demonstrate that the dataset is learnable, and the interpretability work is valuable for clinical acceptance. However, none of them examines whether the classes can be separated by information about the capture session, and the evaluations rely on random partitions of the flows. The present paper complements them by asking how much of this separability remains under a protocol that respects time.
+
+\subsection{Flow Features and Feature Selection}
+Most IoT and IoMT datasets, MedSec-25 included, describe traffic by bidirectional flow statistics of the kind introduced for the characterisation of encrypted and VPN traffic by Draper-Gil et al. \cite{drapergil2016characterization}, who showed that time-related features alone allow traffic categories to be classified. Such features include flow duration, packet and byte counts in each direction, inter-arrival-time statistics, header lengths and TCP flag counts. Because many of these statistics are correlated and some are constant in a given capture, feature selection is a common step in IDS studies. Filter methods such as the ANOVA F-test and mutual information are attractive because they are fast and independent of the classifier, and they are the approach taken by the baseline characterisation of MedSec-25 \cite{hananto2026characterization}. Their limitation is that they score each feature in isolation, so that features that are informative only in combination can be discarded. Model-based importance measures avoid this limitation, but the impurity-based importance of Random Forests is biased towards continuous features with many distinct values \cite{strobl2007bias}. For these reasons, this paper reports filter scores and model-based importance side by side and evaluates the effect of a compact filter-selected subset directly.
+
+\subsection{Class Imbalance and Evaluation Metrics}
+Attack datasets are rarely balanced, and the late stages of an intrusion are usually the rarest. He and Garcia \cite{he2009learning} review how imbalance biases learners towards the majority class and why accuracy is a misleading measure in this situation; they discuss cost-sensitive learning, re-sampling and synthetic sample generation as remedies. Chicco and Jurman \cite{chicco2020advantages} show that the Matthews correlation coefficient gives a high score only when a classifier performs well on all cells of the confusion matrix, which makes it more informative than accuracy or F1 on imbalanced data. Saito and Rehmsmeier \cite{saito2015precision} demonstrate that precision--recall curves describe performance on rare classes more faithfully than ROC curves, whose false-positive rate is dominated by the large negative class. Several MedSec-25 studies report accuracy or a single averaged F1 score, which can hide poor recognition of the rare stages. The present study therefore uses class weighting rather than synthetic re-sampling and reports macro F1, MCC, AUPRC and per-class recall.
+
+\subsection{Validity of Intrusion Detection Evaluation}
+A substantial body of work questions how machine-learning intrusion detectors are evaluated. Sommer and Paxson \cite{sommer2010outside} argued early that anomaly detection in real networks differs fundamentally from closed-world classification, because traffic is diverse, errors are costly and evaluation data rarely represent operational conditions. Arp et al. \cite{arp2022dos} reviewed thirty papers from top security venues and identified ten recurring pitfalls, among them sampling bias, data snooping and spurious correlations, in which a model exploits artefacts that are correlated with the label but unrelated to the security problem. Pendlebury et al. \cite{pendlebury2019tesseract} showed for malware classification that temporal bias, introduced when training and test samples are not separated in time, inflates reported performance and that time-respecting splits give much lower but more realistic results. Apruzzese et al. \cite{apruzzese2023sok} argue that NIDS research rarely tells practitioners what they need to know for deployment and propose a pragmatic assessment across settings. Kapoor and Narayanan \cite{kapoor2023leakage} document leakage in at least 294 papers across 17 scientific fields and show that correcting it can erase the advantage of complex models.
+
+Dataset-specific studies reach similar conclusions. Sharafaldin et al. \cite{sharafaldin2018toward} introduced CICIDS2017, one of the most cited NIDS benchmarks, but Engelen et al. \cite{engelen2021troubleshooting} later found problems in traffic generation, flow construction, feature extraction and labelling that affected about one fifth of the traces, and Lanvin et al. \cite{lanvin2022errors} showed that correcting such errors changes the measured performance of supervised detectors significantly. Flood et al. \cite{flood2024bad} analysed seven highly cited benchmark datasets and described six ``data design smells'', including poor data diversity and unclear ground truth, that let classifiers succeed for the wrong reasons. Together, this literature shows that a high score on a benchmark is not sufficient evidence of a useful detector and that the data-generation process must be examined before results are trusted. The lesson for newer datasets is that the data-generation process should be audited early, before a large body of results accumulates on top of it. To our knowledge, no such examination has been published for MedSec-25.
+
+\subsection{Reproducible Machine-Learning Engineering}
+Reproducibility is also an engineering problem. Boettiger \cite{boettiger2015introduction} showed how containers capture the complete computational environment of a study and remove much of the friction of re-running it. Continuous integration, delivery and deployment practices, reviewed systematically by Shahin et al. \cite{shahin2017continuous}, automate the building and testing of every change, and the MLOps literature extends them to models, data and serving infrastructure \cite{kreuzberger2023mlops}. These practices are seldom applied in intrusion detection research, where trained models and preprocessing steps are rarely published in a form that can be executed. Our work adopts them to make the audit repeatable and the final model usable.
+
+\subsection{Positioning of This Work}
+Table~\ref{tab:literature} compares the closest studies. Existing MedSec-25 work either characterises the data without classifiers or reports classifier scores under random splits. Validity research has developed the concepts of temporal bias and spurious correlation, but has not applied them to IoMT stage labels. This paper combines both lines: it evaluates standard classifiers on MedSec-25 with imbalance-aware metrics, measures the effect of capture-context leakage and of a time-aware split on a sample and on the full dataset, attempts to reproduce the baseline statistics, and releases the result as a tested and deployed system.
+
+\begin{table*}[!t]
+\centering
+\caption{Comparative review of related studies}
+\label{tab:literature}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{2.6cm}p{2.2cm}p{3.0cm}p{2.9cm}Y@{}}
+\toprule
+Study & Data & Method & Evaluation & Difference from this work \\
+\midrule
+Hady et al. \cite{hady2020wustl} & WUSTL-EHMS-2020 & Classic ML on network and biometric features & Random partitions; accuracy and AUC & Two attack types, no stage labels, no leakage analysis \\
+Ahmed et al. \cite{ahmed2021ecuioht} & ECU-IoHT & Unsupervised anomaly detectors & Detection rate per attack & Not stage-based; no temporal evaluation \\
+Dadkhah et al. \cite{dadkhah2024ciciomt} & CICIoMT2024 & Benchmark of ML classifiers & Random partitions & Attack categories, not stages; benchmark only \\
+Jaiswal et al. \cite{jaiswal2026tsetlin} & CICIoMT2024 & Tsetlin Machine & Accuracy (99.5\% binary, 90.7\% multi-class) & Different dataset; no capture-context audit \\
+Hananto et al. \cite{hananto2026characterization} & MedSec-25, 10k sample & ANOVA, MI, Kruskal--Wallis, violin plots & No classifier & We train and evaluate models and test whether its statistics are reproducible \\
+Jaiswal et al. \cite{jaiswal2026ondevice} & MedSec-25 & Interpretable Tsetlin Machine on device & Macro F1 97.83\% & We measure how much performance survives time-aware testing \\
+A\c{c}{\i}kg{\"o}zo{\u{g}}lu \cite{acikgozoglu2026explainable} & MedSec-25 & Explainable ML framework & Multi-class metrics & No session or temporal leakage analysis \\
+Pendlebury et al. \cite{pendlebury2019tesseract} & Android malware & Time-aware evaluation framework & Time-respecting splits & Concept applied here to IoMT attack stages \\
+Flood et al. \cite{flood2024bad} & Seven NIDS benchmarks & Analysis of dataset design smells & Heuristics for artefacts & Does not cover MedSec-25 \\
+\textbf{This work} & MedSec-25, 10k sample and 138,612 full-data flows & LR, RF, XGBoost; leakage control; reproduction study & Repeated random splits, time-aware split, macro F1, MCC, AUPRC & Validity audit plus a reproducible, deployed multi-tier system \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+% ============================================================================ 3 METHODOLOGY
+\section{Methodology}\label{sec:method}
+
+\subsection{Overview}
+The methodology follows the framework of Fig.~\ref{fig:framework}. A documented sample is drawn from the full dataset, columns that describe the capture context rather than the traffic are removed, and the remaining features are analysed statistically. Three classifiers are then trained under four experimental stages that differ in the model set, the metrics, the split protocol and the amount of data. Every stage reuses the same preprocessing code, and every preprocessing step is fitted on training data only, so that the stages differ only in the property they are designed to test. All experiments use scikit-learn \cite{pedregosa2011scikit} and the XGBoost library \cite{chen2016xgboost} with a fixed random seed of 42.
+
+\subsection{Data Cleaning and Leakage Control}
+Column names are stripped of surrounding whitespace, rows with missing or infinite values are removed, and exact duplicate rows are dropped. The target column \texttt{Label} is encoded as five integer classes. Six columns are excluded from the feature set. \texttt{Flow ID}, \texttt{Src IP} and \texttt{Dst IP} identify the hosts and connections of the testbed, \texttt{Timestamp} identifies the capture session, and \texttt{Src Port} and \texttt{Dst Port} carry session-specific ephemeral port ranges. Because each MedSec-25 class was recorded in a separate session, these columns allow a model to recognise the session instead of the behaviour, which is a form of the spurious correlation described by Arp et al. \cite{arp2022dos}. The decision to exclude them is tested rather than assumed: Stage~2 repeats the evaluation with these columns included to measure their effect. Constant columns are removed because they carry no information, and duplicates are removed after the exclusion so that the same flow statistics cannot appear in both partitions.
+
+\subsection{Feature Relevance Analysis}
+To compare with the baseline characterisation, every numeric feature $x$ is scored against the class label $y$ on the training data. The one-way ANOVA F-statistic compares between-class to within-class variance,
+\begin{equation}
+F = \frac{\sum_{k=1}^{K} n_k (\bar{x}_k - \bar{x})^2 / (K-1)}{\sum_{k=1}^{K} \sum_{i \in k} (x_i - \bar{x}_k)^2 / (N-K)},
+\label{eq:anova}
+\end{equation}
+where $K$ is the number of classes, $n_k$ and $\bar{x}_k$ are the size and mean of class $k$, and $N$ is the number of flows \cite{pedregosa2011scikit}. Because ANOVA assumes approximately normal data with equal variances, which flow statistics rarely satisfy, the rank-based Kruskal--Wallis statistic is also computed \cite{kruskal1952use},
+\begin{equation}
+H = \frac{12}{N(N+1)} \sum_{k=1}^{K} \frac{R_k^2}{n_k} - 3(N+1),
+\label{eq:kw}
+\end{equation}
+where $R_k$ is the sum of the ranks of class $k$. Mutual information measures any statistical dependence between a feature and the class,
+\begin{equation}
+I(X;Y) = \sum_{y} \int p(x,y) \log \frac{p(x,y)}{p(x)\,p(y)}\,dx,
+\label{eq:mi}
+\end{equation}
+and is estimated for a continuous feature and a discrete label with the nearest-neighbour estimator of Ross \cite{ross2014mutual}. ANOVA captures differences in class means, whereas mutual information also captures non-linear and multi-modal relationships; comparing both rankings therefore reveals which features are separable only in a non-linear way.
+
+\subsection{Classifiers and Their Justification}
+Three model families are used, each chosen for a specific reason. Multinomial Logistic Regression \cite{cox1958regression} is a transparent linear baseline that estimates class probabilities as
+\begin{equation}
+P(y=k \mid \mathbf{x}) = \frac{\exp(\mathbf{w}_k^{\top}\mathbf{x} + b_k)}{\sum_{j=1}^{K} \exp(\mathbf{w}_j^{\top}\mathbf{x} + b_j)}.
+\label{eq:softmax}
+\end{equation}
+It shows how much of the problem is linearly separable and serves as a lower reference; features are standardised for this model and up to 1,000 iterations are allowed. Random Forest \cite{breiman2001random} averages the votes of many decision trees trained on bootstrap samples with random feature subsets. It handles heavy-tailed, unscaled flow statistics and non-linear interactions without feature engineering, is robust to irrelevant features and is the classifier most often used on flow data; we use 200 trees with a minimum of two samples per leaf. XGBoost \cite{chen2016xgboost} builds trees sequentially, each one fitted to the gradient of a regularised objective
+\begin{equation}
+\mathcal{L} = \sum_{i} \ell(y_i, \hat{y}_i) + \sum_{t} \left( \gamma T_t + \tfrac{1}{2}\lambda \lVert \mathbf{w}_t \rVert^2 \right),
+\label{eq:xgb}
+\end{equation}
+where $T_t$ and $\mathbf{w}_t$ are the number of leaves and the leaf weights of tree $t$. It is included because gradient boosting is the strongest general-purpose method for tabular data and represents the upper end of what conventional models achieve; we use 300 trees of depth 6, a learning rate of 0.1 and histogram-based splitting. Deep networks were not used because the study evaluates the validity of the evaluation protocol rather than model capacity, and a protocol that inflates tree ensembles would inflate deeper models in the same way.
+
+\subsection{Handling Class Imbalance}
+MedSec-25 is strongly imbalanced, and a classifier that ignores the minority classes can still reach a high accuracy \cite{he2009learning}. All models therefore use balanced class weights, in which each sample of class $k$ receives the weight
+\begin{equation}
+w_k = \frac{N}{K \, n_k},
+\label{eq:weights}
+\end{equation}
+so that every class contributes equally to the training loss \cite{pedregosa2011scikit}. For Logistic Regression and Random Forest this is set through the \texttt{class\_weight} parameter, and for XGBoost through per-sample weights. Re-sampling methods were not used, because synthetic minority samples could themselves create artificial similarity between training and test data, which is precisely the effect this study measures.
+
+\subsection{Split Protocols}
+Two split protocols are compared. The random protocol draws a stratified 80/20 partition, so that each class keeps its proportion in both sets; in Stage~2 it is repeated with seeds 42 to 46 to estimate variability. The time-aware protocol is applied per class. The flows of class $k$ are sorted by their timestamp, giving the sequence $(f_{k,1}, \dots, f_{k,n_k})$, and the partition is
+\begin{equation}
+\mathcal{D}^{\mathrm{train}}_k = \{f_{k,i} : i \le \lfloor 0.8\, n_k \rceil\}, \qquad \mathcal{D}^{\mathrm{test}}_k = \{f_{k,i} : i > \lfloor 0.8\, n_k \rceil\}.
+\label{eq:timesplit}
+\end{equation}
+The timestamp is used only to order the flows and never as a feature. A global chronological split is not possible on MedSec-25 because the classes do not overlap in time: the last 20\% of the whole file would contain a single class. The per-class split instead asks whether a model trained on the earlier part of each capture recognises the later part of the same capture, in the spirit of the temporal constraints of Pendlebury et al. \cite{pendlebury2019tesseract}. It is a conservative test, because the test flows still come from the same session as the training flows.
+
+\subsection{Evaluation Metrics}
+Macro F1 is the primary metric because it weights every class equally,
+\begin{equation}
+\mathrm{F1}_{\mathrm{macro}} = \frac{1}{K} \sum_{k=1}^{K} \frac{2\,P_k R_k}{P_k + R_k},
+\label{eq:f1}
+\end{equation}
+where $P_k$ and $R_k$ are the precision and recall of class $k$. The Matthews correlation coefficient is reported because it uses all cells of the confusion matrix and remains informative under imbalance \cite{chicco2020advantages}; in the binary case
+\begin{equation}
+\mathrm{MCC} = \frac{TP \cdot TN - FP \cdot FN}{\sqrt{(TP+FP)(TP+FN)(TN+FP)(TN+FN)}},
+\label{eq:mcc}
+\end{equation}
+and its multi-class generalisation as implemented in scikit-learn \cite{pedregosa2011scikit} is used here. The area under the precision--recall curve, averaged over classes in a one-versus-rest manner, is reported because precision--recall curves are more informative than ROC curves on imbalanced data \cite{saito2015precision}. Per-class recall is reported for every stage, with particular attention to Exfiltration, whose miss is the most damaging error in a clinical network.
+
+% ============================================================================ 4 DATASET AND EXPERIMENTS
+\section{Dataset and Experiments}\label{sec:data}
+
+\subsection{The MedSec-25 Dataset}
+The public file contains 554,534 flows and 84 columns, with no missing or infinite values and no exact duplicate rows. Table~\ref{tab:dataset} lists the classes, their sizes and the capture window of each class as read from the \texttt{Timestamp} column. The file is ordered by label in contiguous blocks, and the capture windows confirm that every class was recorded in a separate session. Ten columns are constant over the whole file, among them the bulk-transfer averages and the forward URG and PSH flag counts.
+
+\begin{table}[!t]
+\centering
+\caption{MedSec-25 classes, the 10k sample, and capture windows}
+\label{tab:dataset}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Class & Full file & \% & Sample$^{a}$ & Capture window (UTC) \\
+\midrule
+Reconnaissance & 401,683 & 72.4 & 7,244 / 6,397 & 15 Apr 2025, 13:46--15:14 \\
+Initial access & 102,090 & 18.4 & 1,841 / 1,753 & 17 Apr 2025, 15:13--15:59 \\
+Exfiltration & 25,915 & 4.7 & 467 / 325 & 23--24 Apr 2025 \\
+Lateral movement & 12,498 & 2.3 & 225 / 225 & 24 Apr 2025, 15:23--16:12 \\
+Benign & 12,348 & 2.2 & 223 / 223 & 31 May 2022, 00:36--06:22 \\
+\midrule
+Total & 554,534 & 100 & 10,000 / 8,923 & \\
+\bottomrule
+\end{tabular}\\[2pt]
+\raggedright\scriptsize $^{a}$ Drawn / after removing duplicates that appear once identifier and capture-context columns are excluded.
+\end{table}
+
+\subsection{Justification of the Sample Size}
+The main experiments use a stratified random sample of 10,000 flows, drawn after removing rows with missing or infinite values and with seed 42. Three reasons motivate this size. First, it is the sample size of the baseline characterisation \cite{hananto2026characterization}, so the feature statistics can be compared directly with the published ones. Second, the full file of about 250~MB exceeds the 100~MB limit of the public code repository, whereas the 4.49~MB sample can be published with the code, and the sampling script reproduces it byte for byte from the official file; this makes every result in this paper re-executable. Third, a model trained on the sample is small enough to be served, tested and deployed: the Random Forest bundle trained on the sample occupies 2.3~MB, compared with 66.5~MB for the same configuration trained on the full file, while its macro F1 remains 0.84. Stratification preserves the class proportions of the full file exactly, so the sample does not change the imbalance that the metrics must handle.
+
+A 10,000-flow sample, however, cannot by itself show that a validity problem holds at scale. The central finding is therefore confirmed on the full dataset in Stage~4, which uses every fourth flow of the complete file in chronological order. This systematic subsample contains 138,612 flows after cleaning when ports are kept, which is a quarter of the dataset and almost fourteen times the size of the sample, while keeping the training time of the boosted model below one minute per configuration on a laptop. Taking every fourth flow in time order preserves the temporal structure of each class, which a random subsample would also preserve but with uneven gaps, and makes the subsample deterministic.
+
+\subsection{Experimental Stages}
+The study was carried out in four iterations, summarised in Table~\ref{tab:stages}. Each stage was designed to answer one question that the previous stage left open, and each changes exactly one aspect of the evaluation, so that differences between stages can be attributed to that aspect.
+
+Stage~1 establishes a leakage-controlled baseline. Logistic Regression and Random Forest are trained on the cleaned sample with a single stratified random split, using the 65 features that remain after exclusion. Its purpose is to obtain a first, interpretable measure of separability and to produce the model that is later deployed. Stage~2 strengthens the evaluation without changing the protocol. It adds XGBoost, MCC and AUPRC, repeats the random split with five seeds to estimate variance, compares the feature rankings with those of the baseline paper, evaluates a compact core of ten features selected by the intersection of the top-20 ANOVA and mutual-information rankings, and finally re-runs all models with the excluded identifier and capture-context columns included. This last experiment measures the size of the leakage directly. Stage~3 changes only the split protocol. The sample is ordered by time, and the per-class chronological split of~\eqref{eq:timesplit} is compared with a random split on the same ordered data and the same models. Stage~3 also examines whether lowering the decision threshold of the Exfiltration class can recover its recall; the threshold is chosen on a validation block taken from the end of the training period, by maximising the $F_2$ score of the Exfiltration class, and is then applied once to the test block. Stage~4 changes only the amount of data. It repeats the random and time-aware comparison with XGBoost on 138,612 flows of the full dataset, once with ports kept and once with ports removed, to test whether the effect of Stage~3 is an artefact of the small sample.
+
+In addition, the statistics of the baseline paper are re-examined on the full file. Five 10,000-flow samples are drawn: a proportional stratified sample, a plain random sample, a sample with the exact class counts reported by the baseline, a balanced sample, and a random sample in which the labels are shuffled. For each, the imbalance ratio and the largest mutual-information and ANOVA scores are computed and compared with the published values.
+
+\begin{table}[!t]
+\centering
+\caption{The four experimental stages}
+\label{tab:stages}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.85cm}p{1.6cm}p{1.6cm}p{1.45cm}p{1.75cm}@{}}
+\toprule
+Stage & Data & Models & Split & Question answered \\
+\midrule
+1 & 10k sample (8,923 flows) & LR, RF & Random 80/20 & Leakage-free baseline \\
+2 & 10k sample & LR, RF, XGB & Random, 5 seeds; leaky variant & Variance, metrics, size of leakage \\
+3 & 10k sample, time-ordered & LR, RF, XGB & Random vs.\ time-aware; threshold tuning & Does performance survive later traffic? \\
+4 & Full data, 138,612 / 73,668 flows & XGB & Random vs.\ time-aware & Does the effect hold at scale? \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Experimental Setup}
+All experiments were run on a Windows~11 laptop with Python~3.14, scikit-learn~1.9.1, XGBoost~3.4.1, pandas~3.1.1 and NumPy~2.5.4. Preprocessing, including imputation, scaling for Logistic Regression and feature selection, is implemented inside scikit-learn pipelines and fitted on the training partition only. No hyperparameter search was performed on the test data; the configurations described in Section~\ref{sec:method} were fixed before the experiments. Training the baseline Random Forest and Logistic Regression on the sample takes about 14~seconds in total. Every script, the sample and the result tables are published in the project repository.
+
+% ============================================================================ 5 RESULTS
+\section{Results and Model Evaluation}\label{sec:results}
+
+\subsection{Baseline Performance under Random Splits}
+After cleaning, the sample contains 8,923 flows and 65 features; 1,077 rows became duplicates once the excluded columns were removed, and twelve constant columns were dropped, ten of them constant in the full file and two only in the sample. Table~\ref{tab:random} reports the leakage-controlled results of Stages~1 and~2 on the seed-42 split with 7,138 training and 1,785 test flows. Both tree ensembles clearly outperform Logistic Regression on every metric. Their accuracy of about 0.96 is much higher than their macro F1 of about 0.84, which shows how strongly the majority class dominates accuracy. The minority classes Exfiltration and Lateral movement are the hardest, with recalls between 0.62 and 0.77 for the ensembles. The confusion matrix of the Random Forest in Fig.~\ref{fig:confusion} shows that these two classes are mostly confused with each other: 13 of 65 Exfiltration flows are predicted as Lateral movement and 11 of 45 Lateral movement flows as Exfiltration. Logistic Regression has the highest Lateral movement recall, 0.91, but pays for it with a low recall on Initial access and many false alarms, which explains its low macro F1 and MCC.
+
+\begin{table}[!t]
+\centering
+\caption{Leakage-controlled results on the 10k sample, random split (seed 42; 1,785 test flows)}
+\label{tab:random}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Metric & Logistic Regression & Random Forest & XGBoost \\
+\midrule
+Accuracy & 0.857 & 0.963 & \textbf{0.966} \\
+Macro F1 & 0.702 & 0.841 & \textbf{0.844} \\
+Weighted F1 & 0.855 & 0.965 & \textbf{0.967} \\
+MCC & 0.676 & 0.919 & \textbf{0.924} \\
+AUPRC (macro) & 0.728 & 0.884 & \textbf{0.885} \\
+ROC AUC (macro) & 0.948 & \textbf{0.994} & \textbf{0.994} \\
+\midrule
+Recall Benign & 0.864 & \textbf{0.955} & \textbf{0.955} \\
+Recall Exfiltration & 0.569 & \textbf{0.769} & 0.723 \\
+Recall Initial access & 0.550 & 0.992 & \textbf{0.994} \\
+Recall Lateral movement & \textbf{0.911} & 0.711 & 0.622 \\
+Recall Reconnaissance & 0.954 & 0.973 & \textbf{0.983} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{rf_confusion_matrix.png}
+\caption{Random Forest confusion matrix on the random test split of the sample, as counts (left) and normalised by true class (right).}
+\label{fig:confusion}
+\end{figure}
+
+Table~\ref{tab:repeated} shows that these results are stable across five random splits. XGBoost achieves the highest mean macro F1, $0.853 \pm 0.018$, and the highest MCC, $0.921 \pm 0.009$, followed closely by Random Forest. The difference between the two ensembles is smaller than one standard deviation of macro F1, so they should be regarded as equivalent on this data, whereas both are separated from Logistic Regression by 0.15 to 0.18 in macro F1 and 0.26 to 0.27 in MCC. The compact core of ten features, selected as the intersection of the top-20 ANOVA and mutual-information rankings, lowers macro F1 to 0.513, 0.658 and 0.664 for the three models, which indicates that relevance information is spread over many features and that a small filter-selected subset discards useful structure.
+
+\begin{table}[!t]
+\centering
+\caption{Repeated random splits (seeds 42--46), mean $\pm$ standard deviation}
+\label{tab:repeated}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model & Accuracy & Macro F1 & MCC & AUPRC \\
+\midrule
+Logistic Regression & $0.843 \pm 0.010$ & $0.678 \pm 0.023$ & $0.649 \pm 0.018$ & $0.714 \pm 0.024$ \\
+Random Forest & $0.957 \pm 0.004$ & $0.833 \pm 0.017$ & $0.908 \pm 0.008$ & $0.890 \pm 0.012$ \\
+XGBoost & $\mathbf{0.965 \pm 0.004}$ & $\mathbf{0.853 \pm 0.018}$ & $\mathbf{0.921 \pm 0.009}$ & $\mathbf{0.899 \pm 0.016}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Size of the Capture-Context Leakage}
+When the identifier, address and timestamp columns are included, every model becomes almost perfect: Logistic Regression reaches a macro F1 of 0.997 and both ensembles reach exactly 1.000 on every metric (Fig.~\ref{fig:leakage}). Even the linear model, which reached 0.702 without these columns, separates all five classes. This is direct evidence that the classes of MedSec-25 can be told apart by the context in which they were captured, without any reference to attack behaviour, and it justifies the exclusion of these columns in all other experiments.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{leakage_effect.png}
+\caption{Macro F1 with identifier, address and time columns excluded (blue) and included (orange); 10k sample, random split.}
+\label{fig:leakage}
+\end{figure}
+
+\subsection{Most Important Features}
+Table~\ref{tab:features} lists the ten most important features of the Random Forest by mean impurity decrease, together with their ranks by mutual information and ANOVA among the 65 features. The backward header length dominates, with more than twice the importance of the next feature, followed by flow inter-arrival-time statistics, flow duration and packet rates. Seven of the ten features are timing or rate features, which is plausible for staged attacks that differ in pacing: scans send many short probes, whereas exfiltration produces sustained transfers. The two rankings disagree markedly for the rate features. Forward packets per second is the third most informative feature by mutual information but ranks 62nd by ANOVA, and the same pattern holds for backward and total packets per second. These features separate the classes through non-linear, heavy-tailed patterns that a difference of means cannot capture, which is consistent with the Kruskal--Wallis results: all 65 features have an absolute skewness above one, and 63 of them differ significantly between classes at $p<0.001$. Impurity importance is known to favour continuous features with many distinct values \cite{strobl2007bias}, so the table indicates which features the model uses rather than a causal ranking.
+
+\begin{table}[!t]
+\centering
+\caption{Top 10 Random Forest features with their mutual-information (MI) and ANOVA ranks among 65 features}
+\label{tab:features}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rlcccc@{}}
+\toprule
+\# & Feature & Importance & MI & MI rank & ANOVA rank \\
+\midrule
+1 & Bwd Header Len & 0.128 & 0.647 & 1 & 22 \\
+2 & Flow IAT Max & 0.051 & 0.374 & 2 & 7 \\
+3 & Flow Duration & 0.041 & 0.356 & 7 & 2 \\
+4 & Fwd Pkts/s & 0.037 & 0.370 & 3 & 62 \\
+5 & Tot Fwd Pkts & 0.036 & 0.303 & 14 & 23 \\
+6 & Bwd Pkts/s & 0.035 & 0.366 & 4 & 57 \\
+7 & Init Bwd Win Byts & 0.034 & 0.239 & 21 & 9 \\
+8 & Flow IAT Min & 0.033 & 0.252 & 20 & 17 \\
+9 & Flow Pkts/s & 0.033 & 0.363 & 5 & 60 \\
+10 & Flow IAT Mean & 0.033 & 0.357 & 6 & 14 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Time-Aware Evaluation on the Sample}
+Table~\ref{tab:timeaware} compares the random and the time-aware split in Stage~3; the random results differ slightly from Table~\ref{tab:random} because the rows are ordered by time before the split, which changes the random partition. Under the time-aware split, macro F1 falls by 0.20 for Logistic Regression, by 0.14 for Random Forest and by 0.14 for XGBoost (Fig.~\ref{fig:timeaware}). For the two ensembles, Initial access, Reconnaissance and Benign remain well recognised, with recalls of at least 0.89. The loss is concentrated in Exfiltration, whose recall falls from 0.785 to 0.169 for Random Forest and from 0.692 to 0.123 for XGBoost, while Lateral movement remains between 0.73 and 0.84. The models therefore recognise the early part of the exfiltration session but not its later part.
+
+Lowering the decision threshold of Exfiltration only partly helps. With a threshold of 0.02, chosen on the validation block, the Random Forest recovers an Exfiltration recall of 0.585, but at a precision of 0.105 and with 188 false alarms per 1,000 non-exfiltration flows, which lowers macro F1 from 0.652 to 0.611. For XGBoost the same procedure raises Exfiltration recall only from 0.000 to 0.092. The later exfiltration flows thus do not lie just below the decision boundary; they are genuinely different from the earlier flows that the model has learned.
+
+\begin{table}[!t]
+\centering
+\caption{Random versus time-aware split on the time-ordered sample (1,785 test flows each)}
+\label{tab:timeaware}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Split & Model & Macro F1 & MCC & AUPRC & Rec.\ Exf. & Rec.\ Lat. & Rec.\ Ben. \\
+\midrule
+\multirow{3}{*}{Random} & LR & 0.674 & 0.652 & 0.724 & 0.508 & 0.956 & 0.909 \\
+ & RF & 0.854 & 0.920 & 0.898 & 0.785 & 0.800 & 0.977 \\
+ & XGB & 0.862 & 0.931 & 0.900 & 0.692 & 0.733 & 0.977 \\
+\midrule
+\multirow{3}{*}{Time-aware} & LR & 0.470 & 0.439 & 0.582 & 0.015 & 0.844 & 0.911 \\
+ & RF & 0.713 & 0.863 & 0.799 & 0.169 & 0.822 & 0.911 \\
+ & XGB & 0.725 & 0.869 & 0.769 & 0.123 & 0.733 & 0.889 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{random_vs_time_aware_10k.png}
+\caption{Macro F1 under the random and the time-aware split on the time-ordered 10k sample.}
+\label{fig:timeaware}
+\end{figure}
+
+\subsection{Time-Aware Audit on the Full Dataset}
+Table~\ref{tab:full} and Fig.~\ref{fig:full} show that the effect is not an artefact of the sample. With ports kept, the setting closest to published evaluations, XGBoost on 138,612 flows reaches a macro F1 of 0.941 and an Exfiltration recall of 0.959 under the random split, which is in the range of the scores reported for MedSec-25 in the literature. Under the time-aware split the same model reaches a macro F1 of 0.672 and an Exfiltration recall of 0.053, and Lateral movement recall falls from 0.941 to 0.477. When ports are removed, many flows become exact duplicates and the cleaned subsample shrinks to 73,668 flows. In this setting the random-split scores are lower, 0.848 in macro F1 and 0.738 in Exfiltration recall, but the time-aware scores are higher than with ports, 0.765 and 0.304, and the gap between the protocols narrows from 0.27 to 0.08 in macro F1. Ports therefore make the random split look better and the time-aware split look worse, which is the signature of a feature that identifies the session rather than the behaviour.
+
+\begin{table}[!t]
+\centering
+\caption{Full-dataset audit with XGBoost (every fourth flow in time order)}
+\label{tab:full}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}llrccccc@{}}
+\toprule
+Features & Split & Flows & Acc. & Macro F1 & MCC & Rec.\ Exf. & Rec.\ Lat. \\
+\midrule
+\multirow{2}{*}{Ports kept} & Random & 138,612 & 0.984 & 0.941 & 0.965 & 0.959 & 0.941 \\
+ & Time-aware & 138,612 & 0.929 & 0.672 & 0.834 & 0.053 & 0.477 \\
+\midrule
+\multirow{2}{*}{Ports removed} & Random & 73,668 & 0.945 & 0.848 & 0.909 & 0.738 & 0.786 \\
+ & Time-aware & 73,668 & 0.926 & 0.765 & 0.876 & 0.304 & 0.795 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.78\textwidth]{full_time_aware_audit.png}
+\caption{Full-dataset audit: macro F1 (left) and Exfiltration recall (right) under the random and the time-aware split, with ports kept and removed.}
+\label{fig:full}
+\end{figure*}
+
+\subsection{Reproduction of the Baseline Statistics}
+Table~\ref{tab:repro} compares the statistics of five 10,000-flow samples with those reported by the baseline. The baseline's class mix, with an imbalance ratio of 10.9, is reproduced exactly when the reported class counts are drawn, but no sampling strategy reproduces its relevance scores. With true labels, the largest mutual information lies between 0.63 and 1.05 and the largest ANOVA F between 822 and 1,265, whereas the baseline reports a maximum mutual information of about 0.008 and ANOVA values of about 1 to 2. Values of that size appear only when the labels are shuffled, which gives a maximum mutual information of 0.0096, a maximum ANOVA F of 5.2 and a median of 0.92. Overlaps between our top-20 rankings and those of the baseline are moderate, seven features for mutual information and eight for ANOVA. These observations are consistent with a misalignment of features and labels in the baseline analysis, but they do not prove it; the original analysis code would be needed to confirm the cause.
+
+\begin{table}[!t]
+\centering
+\caption{Attempt to reproduce the baseline statistics from the full file}
+\label{tab:repro}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+10,000-flow sample & IR & Max MI & Max F & Median F \\
+\midrule
+Proportional stratified & 32.5 & 0.632 & 822.2 & 86.8 \\
+Plain random & 35.2 & 0.627 & 840.2 & 102.1 \\
+Baseline class counts & 10.9 & 0.898 & 1126.8 & 145.3 \\
+Balanced (2,000 per class) & 1.0 & 1.048 & 1265.1 & 114.2 \\
+Plain random, shuffled labels & 35.2 & 0.010 & 5.2 & 0.9 \\
+\midrule
+Baseline paper (reported) \cite{hananto2026characterization} & 10.9 & $\approx$0.008 & $\approx$1--2 & n/a \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Why the Ensembles Perform Better and Model Selection}
+The tree ensembles outperform Logistic Regression in every stage for three reasons that follow from the data. The flow features are heavily skewed and span several orders of magnitude, which a linear model can represent only after transformation, whereas trees split on thresholds and are invariant to monotone scaling. The relevant patterns are non-linear, as the disagreement between mutual information and ANOVA for the rate features shows. Finally, the minority stages differ from each other through combinations of timing and size statistics, which trees capture as interactions without explicit feature construction. XGBoost and Random Forest are statistically indistinguishable on the sample, but they differ in their robustness to the time-aware split only marginally, by 0.012 in macro F1. Random Forest was selected for deployment because it reaches equivalent accuracy, produces a smaller and simpler serialised pipeline that depends only on scikit-learn, and yields the highest Exfiltration recall of the evaluated models under the random split. The decisive result of this section, however, is not the ranking of the models but the fact that all three lose most of their Exfiltration performance under the time-aware protocol.
+
+% ============================================================================ 6 DEVOPS
+\section{System Architecture, DevOps Pipeline and Reproducibility}\label{sec:devops}
+
+\subsection{Multi-Tier Architecture}
+The model is exposed through a three-tier system so that the research result can be used and verified outside a notebook (Fig.~\ref{fig:architecture}). An Angular single-page application provides login and registration, a catalogue of example flows, a detail view with a prediction button, a form for custom input with all 65 features, and a history of saved predictions. Its static build is served by nginx, which also forwards requests under \texttt{/api} to a PHP~8.3 REST API. The API manages user accounts with hashed passwords and expiring bearer tokens, serves the flow catalogue, validates prediction requests, forwards them to the model service and stores every result in an SQLite database. The model itself is served by a Flask microservice that loads the serialised scikit-learn pipeline, checks that a request contains exactly the 65 expected features as finite numbers and returns the predicted stage with class probabilities. PHP cannot execute the scikit-learn model, so the separation into an API tier and an inference tier is a necessity as well as a design choice, and it keeps the feature list defined in one place, the model bundle.
+
+\begin{figure}[!t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,
+  tier/.style={draw, rounded corners=2pt, align=center, text width=1.75cm, minimum height=1.25cm, fill=#1},
+  arr/.style={-{Stealth[length=1.6mm]}, thick}]
+  \node[draw, align=center, text width=1.05cm, minimum height=1.25cm] (user) {Browser};
+  \node[tier=blue!8, right=0.5cm of user] (fe) {\textbf{frontend}\\nginx + Angular\\port 80};
+  \node[tier=orange!12, right=0.5cm of fe] (api) {\textbf{php-api}\\PHP 8.3, Apache\\SQLite volume};
+  \node[tier=green!10, right=0.5cm of api] (ml) {\textbf{ml-service}\\Flask,\\scikit-learn};
+  \draw[arr] (user) -- (fe);
+  \draw[arr] (fe) -- node[above, font=\tiny]{/api} (api);
+  \draw[arr] (api) -- node[above, font=\tiny]{/predict} (ml);
+  \node[draw=gray, dashed, rounded corners, fit=(fe)(api)(ml), inner sep=5pt, label={[font=\tiny]below:Docker bridge network \texttt{iomt-net} on AWS EC2}] {};
+\end{tikzpicture}
+\caption{Deployed architecture. Only the frontend port is published; the API and the model service are reachable only inside the Docker network.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Containerisation}
+Each tier has its own multi-stage Dockerfile. The model service builds Python wheels in a first stage and copies them into a slim Python~3.12 runtime that runs as an unprivileged user. The API image installs Composer dependencies in one stage, runs syntax checks, static analysis with PHPStan at level~6 and 54 PHPUnit tests in a dedicated test stage, and produces an Apache runtime that also runs without root privileges. The frontend image compiles the Angular application with Node.js and serves it with nginx. A single Compose file starts the three services on a custom bridge network, persists the database in a named volume, orders the start-up through health checks, reads all settings from an environment file and tags every image with a semantic version and \texttt{latest}. The model bundle records the scikit-learn version used for training, and the service reports both the training and the runtime version, because a pickled model is only guaranteed to load with the version that created it; the dependency is therefore pinned.
+
+\subsection{Continuous Integration and Deployment}
+Three independent GitHub Actions pipelines validate every change, following established continuous integration practice \cite{shahin2017continuous}. The backend pipeline runs only when the API or the model service change; it validates the Composer configuration, checks the syntax of every PHP file, runs PHPStan and PHPUnit, and executes 20 tests of the model service, including tests that the bundle is smaller than 20~MB and that the installed scikit-learn matches the training version. The frontend pipeline runs only when the Angular code changes and executes linting, 24 unit tests and a production build. The integration pipeline runs on every change to the main branches: it builds all images, starts the stack, waits until every service is healthy and runs an end-to-end test of eleven checks that registers a user, logs in, lists and opens catalogue flows, requests a prediction, verifies that it was stored, and checks error handling and the cross-origin configuration. A deployment job depends on this test and is skipped while no server credentials are configured, so that a failing end-to-end assertion blocks deployment. All three pipelines passed on their first run on the main branch, in 36~s for the backend and 1~min~45~s for the integration pipeline.
+
+\subsection{Cloud Deployment and Configuration Management}
+The stack was deployed on an Amazon EC2 \texttt{t3.small} instance with two virtual CPUs, 2~GiB of memory and a 20~GB disk, running Ubuntu with Docker Engine and the Compose plugin. A setup script installs Docker and adds swap space; a deployment script pulls the code, writes the public address into the cross-origin configuration, builds the images one at a time to stay within memory, starts the stack and runs the same end-to-end test against the public port, which passed all eleven checks. The security group admits HTTP on port 80 from any address and SSH only from the administrator's address; the API and model ports are not exposed. An Ansible playbook then connects to the three running containers through the Docker connection plugin and installs and verifies the monitoring tools \texttt{curl} and \texttt{htop}, choosing the package manager of each base image. The playbook is idempotent: the first run reported one change per container and the second run reported no changes, as required for configuration management.
+
+\subsection{Reproducibility}
+Every number in this paper can be regenerated from the public repository. The sampling script recreates the published sample byte for byte from the official dataset file, the research scripts recreate every table, and the trained model can be rebuilt and repackaged with three commands. The containers fix the runtime environments \cite{boettiger2015introduction}, the pipelines re-execute the tests on every change, and the deployment and configuration steps are scripted. This addresses the reproducibility problems noted for machine-learning-based research \cite{kapoor2023leakage} and connects the research result to the operational practices described by the MLOps literature \cite{kreuzberger2023mlops}. It should be stressed that these pipelines verify that the software builds, runs and behaves as specified; they do not establish the accuracy of the model on new networks, which is the subject of the validity audit.
+
+% ============================================================================ 7 DISCUSSION (no citations)
+\section{Discussion}\label{sec:discussion}
+
+The results support one central conclusion: on MedSec-25, the high scores obtained with random splits measure to a large extent how well a model recognises the session in which a flow was captured, and only to a smaller extent how well it recognises the attack stage. Three independent observations point in this direction. Including identifiers, addresses and timestamps makes every model perfect, including a linear model that is otherwise clearly the weakest. Removing these columns lowers the scores to a realistic range, but splitting each class by time lowers them further, and the decline concentrates on exactly the class whose session lasted longest and whose behaviour is likely to change over time. Finally, ports, which a network engineer would regard as ordinary features, improve the random-split score while worsening the time-aware score, which is the behaviour expected from a feature that identifies a recording rather than a behaviour.
+
+The magnitude of the effect matters. With ports kept, the random protocol attributes to XGBoost an Exfiltration recall of almost 96\%, whereas the time-aware protocol finds that the same model misses about 95\% of later exfiltration flows. A hospital that deployed such a detector on the basis of the random-split result would believe itself protected against data theft while being protected against almost none of it. In operational terms, an inflated benchmark is more harmful than a weak one, because a weak benchmark result at least invites caution. The finding also explains why different studies on the same dataset can report very different numbers without any error in their code: the outcome depends more on the evaluation protocol than on the model.
+
+The behaviour of Exfiltration deserves particular attention. Its capture lasted about a day, much longer than the less than two hours of the other attack stages, so its later flows can differ substantially from its earlier ones, for example because of different files, transfer volumes or tools. Lowering the decision threshold recovered part of the recall only for the Random Forest and only at the cost of nearly one false alarm in five non-exfiltration flows, which would overwhelm an operator. The later exfiltration flows are therefore not near misses that a better threshold could catch; they occupy regions of the feature space that the training data did not cover. This suggests that the current class definition of Exfiltration mixes behaviours that would need either more varied training captures or separate sub-classes.
+
+The model comparison should be read in the same light. Under random splits the ensembles are equivalent and both clearly exceed the linear model, and the feature analysis explains why: the informative features are skewed timing and rate statistics whose relation to the stage is non-linear. Under the time-aware split the ranking of the models is preserved, but the differences between them become small compared with the loss that all of them suffer. Effort spent on more complex architectures is therefore unlikely to fix the problem identified here; better data and better evaluation are needed first. The compact core of ten features, which performed clearly worse, also indicates that an auditable pre-filter based on univariate relevance scores, as proposed in the baseline characterisation, would remove useful information.
+
+The reproduction attempt adds a further caution. The published class mix could be reproduced, but the published relevance scores could not be reproduced with true labels under any sampling strategy, and scores of the published magnitude appeared only with shuffled labels. Whatever the cause, conclusions about which features are relevant for MedSec-25 should rest on analyses whose code is published together with the results.
+
+These findings lead to concrete recommendations for the use of MedSec-25 and similar session-based datasets. Evaluations should exclude identifiers, addresses, timestamps and session-specific ports, should report the class distribution after duplicates have been removed, and should present time-aware results next to random-split results, with per-class recall for the late attack stages rather than accuracy alone. For the creators of future IoMT datasets, the results suggest recording benign and malicious traffic concurrently, repeating each attack stage in several independent sessions with varied tools and targets, and documenting the session of every flow so that users can split by session. Datasets built in this way would allow a genuinely chronological evaluation and would make the comparison of detection methods far more informative than the current practice of comparing scores obtained under a protocol that rewards the recognition of recordings.
+
+The engineering part of the work has practical significance beyond the specific model. Because the deployed system uses the same model bundle, the same feature list and the same preprocessing as the experiments, a reader can verify a claim of this paper by running the stack and submitting the catalogue flows, and every change to the code is re-tested automatically before it can reach the server. Turning a research model into a tested service also exposed an inconsistency that a notebook would have hidden: when the model was retrained on the published sample, two features became constant, and the user interface built for the earlier model would have sent fields that the new model rejects. Automated end-to-end tests catch such inconsistencies before users meet them.
+
+% ============================================================================ 8 LIMITATIONS AND FUTURE WORK
+\section{Limitations and Future Work}\label{sec:limitations}
+
+Several limitations qualify the findings. The time-aware split tests each class on the later part of its own session, so training and test data still come from the same capture, network and tools; the reported time-aware scores are therefore optimistic, and performance on traffic from a different hospital network or a different attack campaign is likely to be lower. Because every class of MedSec-25 was recorded in a separate session, the dataset cannot support a fully chronological evaluation in which all classes are tested on a common later period; the per-class split is the strongest temporal test the data allow. The main experiments use a 10,000-flow sample; the central result was confirmed on 138,612 flows, but the remaining model comparisons were not repeated at full scale. Removing ports and identifiers creates many duplicate flows, which reduces the effective size of the data, especially for Exfiltration. The study evaluates three conventional model families and does not include deep or sequence models, which might exploit the order of flows within a session. Hyperparameters were fixed rather than tuned, which is appropriate for a validity study but means that absolute scores could be somewhat higher. The explanation offered for the baseline's relevance scores is a hypothesis supported by evidence, not a demonstrated cause. Finally, the deployment demonstrates a reproducible system on a single cloud instance without transport encryption, high availability or monitoring of model drift.
+
+Future work should first address the data. Capturing benign and attack traffic concurrently in the same sessions, with several independent campaigns per attack stage, would allow a true chronological and cross-campaign evaluation. Second, models should be evaluated across datasets, for example by training on MedSec-25 and testing on CICIoMT2024 reconnaissance and denial-of-service traffic, to measure generalisation beyond one laboratory. Third, sequence models that consider several consecutive flows of a host could capture the multi-step nature of the stages. Fourth, the deployed system can be extended with HTTPS, model-drift monitoring and an automated retraining pipeline triggered by new labelled captures. Finally, publishing the analysis code of characterisation studies together with their results would make discrepancies such as the one reported here straightforward to resolve.
+
+% ============================================================================ 9 CONCLUSION
+\section{Conclusion}\label{sec:conclusion}
+
+This paper examined whether the high intrusion detection scores reported on the MedSec-25 IoMT dataset measure the detection of attack behaviour. A staged audit with Logistic Regression, Random Forest and XGBoost showed that the five classes can be separated perfectly by capture-context columns alone, that leakage-controlled random splits still give a macro F1 of about 0.85 for the tree ensembles, and that a per-class time-aware split lowers macro F1 to about 0.72 on the sample and from 0.941 to 0.672 on 138,612 flows of the full dataset, while Exfiltration recall collapses from 0.959 to 0.053. The study further showed that the relevance scores of the baseline characterisation could be reproduced only with shuffled labels. The original contributions of the work are a leakage-controlled baseline with imbalance-aware metrics, a time-aware validity audit at sample and full-data scale that identifies Exfiltration as the stage that random splits misrepresent most, a reproduction study of the baseline statistics, and a reproducible, containerised, continuously tested and cloud-deployed system that makes all results re-executable. For researchers, the work recommends excluding capture-context columns and reporting time-aware results alongside random-split results for MedSec-25 and similar session-based datasets. For practitioners, it warns that benchmark scores of IoMT detectors should not be taken as evidence of protection until they have been confirmed on later and independently captured traffic. The dataset remains valuable, but its strongest contribution to IoMT security may be to show how much evaluation design determines what a benchmark appears to prove.
+
+\section*{Acknowledgment}
+The author thanks the creators of MedSec-25 for making the dataset publicly available. AI-based assistance was used for software engineering, for running the experiment scripts and for drafting the text. The author reviewed the code, the results and the manuscript, and every reported number is taken from the result files published in the project repository.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

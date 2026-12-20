@@ -1,0 +1,4 @@
+,Accuracy,Macro F1,Weighted F1,MCC,AUPRC (macro),AUC (macro OvR),Recall: Benign,Recall: Exfiltration,Recall: Initial access,Recall: Lateral movement,Recall: Reconnaissance
+Logistic Regression,0.9995,0.9967211167211169,0.9995013959013959,0.9988592289375801,0.9993093163801898,0.9999503808831076,1.0,0.989247311827957,1.0,1.0,1.0
+Random Forest,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0
+XGBoost,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0

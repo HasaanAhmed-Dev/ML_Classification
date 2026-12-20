@@ -46,8 +46,26 @@ full_data/
 # ---------------------------------------------------------------- generated research output
 research/models/
 research/results/*
-# un-ignore the small tables/figures the paper cites here, e.g.
-# !research/results/time_aware/random_vs_time_aware.csv
+# ...except the small tables and figures that paper/main.tex cites (regenerate with the research scripts)
+!research/results/model_comparison.csv
+!research/results/random_forest_feature_importance.csv
+!research/results/classification_report_random_forest.txt
+!research/results/random_forest_confusion_matrix.png
+!research/results/paper_comparison/
+research/results/paper_comparison/*
+!research/results/paper_comparison/summary.txt
+!research/results/paper_comparison/anova_mi_scores.csv
+!research/results/paper_comparison/class_stats.csv
+!research/results/paper_comparison/models_*.csv
+!research/results/paper_comparison/reproduction_attempt.csv
+!research/results/paper_comparison/fig_leakage_effect.png
+!research/results/paper_comparison/time_aware/
+research/results/paper_comparison/time_aware/*
+!research/results/paper_comparison/time_aware/random_vs_time_aware.csv
+!research/results/paper_comparison/time_aware/exfiltration_threshold_tuning.csv
+!research/results/paper_comparison/time_aware/fig_random_vs_time_aware.png
+!research/results/paper_comparison/full_time_aware/
+!research/results/paper_comparison/full_time_aware/full_time_aware_audit.csv
 
 # ---------------------------------------------------------------- models
 *.joblib

@@ -1,0 +1,7 @@
+Sampling,Rows,Imbalance ratio,% Reconnaissance,% Initial access,% Benign,% Lateral movement,% Exfiltration,Features,Max MI,Max ANOVA F,Median ANOVA F
+A proportional stratified 10k,10000,32.5,72.4,18.4,2.2,2.2,4.7,65,0.6317,822.2,86.75
+B plain random 10k,10000,35.2,72.8,18.1,2.1,2.2,4.8,69,0.6274,840.2,102.05
+C paper's exact class counts,10000,10.9,50.9,20.1,14.6,9.7,4.7,65,0.8979,1126.8,145.34
+D equal per class (2000 each),10000,1.0,20.0,20.0,20.0,20.0,20.0,65,1.0481,1265.1,114.23
+"E plain random 10k, SHUFFLED labels",10000,35.2,72.8,18.1,2.1,2.2,4.8,69,0.0096,5.2,0.92
+PAPER (reported),10000,10.9,50.9,20.1,14.6,9.7,4.7,about 40,about 0.008,about 1-2,n/a

@@ -268,7 +268,8 @@ def main():
              f"MODELS - compact core ({core_note}); n={len(core)}: {core}", core_df.round(4).T.to_string(), "",
              "MODELS - identifier/time columns INCLUDED (LEAKY)", leaky_df.round(4).T.to_string(), ""]
     (OUT / "summary.txt").write_text("\n".join(lines), encoding="utf-8")
-    print("\n".join(lines))
+    # errors="replace": Windows consoles (cp1252) cannot print symbols such as the set intersection sign
+    sys.stdout.buffer.write(("\n".join(lines) + "\n").encode(sys.stdout.encoding or "utf-8", errors="replace"))
 
 
 if __name__ == "__main__":
