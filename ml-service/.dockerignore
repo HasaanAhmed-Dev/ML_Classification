@@ -5,5 +5,9 @@ __pycache__
 .pytest_cache
 .git
 .env
+.env.*
 tests
 tools
+requirements-dev.txt
+Dockerfile
+.dockerignore

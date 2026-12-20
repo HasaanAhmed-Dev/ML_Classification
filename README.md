@@ -238,6 +238,9 @@ Steps (10,000-flow stratified sample as in the paper; run every command from `re
    Exfiltration threshold tuning (threshold chosen on a validation block, never on the test block).
    Needs the 10,000-flow sample (with its `Timestamp` column) in `dataset/`.
    Output: `research/results/paper_comparison/time_aware/`.
+6. `python experiments/full_time_aware_audit.py` - the same random vs time-aware comparison on the FULL file
+   (`full_data/MedSec-25.csv`, every 4th flow in time order), XGBoost, with ports kept and with ports removed.
+   Output: `research/results/paper_comparison/full_time_aware/full_time_aware_audit.csv`.
 
 ---
 
@@ -249,7 +252,8 @@ and returns the answer (with `"gateway": "php"` and an `X-Served-By: php-gateway
 single source of truth for the feature list. The form has one number box per model feature (65 for MedSec-25).
 
 **Extra tools:** Node.js LTS (24 recommended; Angular 22 needs 22.22.3 or newer), Angular CLI
-(`npm install -g @angular/cli`), PHP 8.3 (or Docker), and in `.venv`: `pip install -r ml-service/requirements.txt`.
+(`npm install -g @angular/cli`), PHP 8.3 (or Docker), and in `.venv`: `pip install -r ml-service/requirements-dev.txt`
+(scikit-learn is pinned to the version that trained the bundle; a different version cannot reliably load it).
 
 **Rebuild the model bundle (repository root, `.venv` active)**
 
