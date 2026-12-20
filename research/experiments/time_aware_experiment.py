@@ -9,10 +9,15 @@ time_aware_experiment.py - our extension of the paper (two ideas from its "futur
     lower the probability needed to predict it. The threshold is chosen on a VALIDATION
     block (the last 20% of the training period), never on the test block.
 
-Run after main.py setup (sample CSV in data/, config.py set for MedSec-25):
-    python time_aware_experiment.py
-Output: results/paper_comparison/time_aware/
+Run after main.py setup (sample CSV in dataset/, research/config.py set for MedSec-25):
+    python experiments/time_aware_experiment.py      (from research/)
+Output: research/results/paper_comparison/time_aware/
 """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # research/ -> config, src
+
 import warnings
 
 import matplotlib

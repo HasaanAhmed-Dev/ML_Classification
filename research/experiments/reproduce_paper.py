@@ -1,11 +1,10 @@
 """
 reproduce_paper.py - tries to reproduce the paper's sample statistics.
 
-Needs the FULL MedSec-25 CSV (about 550,000 rows) in the folder  full_data/
-(NOT in data/, because main.py expects only one CSV in data/).
+Needs the FULL MedSec-25 CSV (about 550,000 rows) in <repo>/full_data/ (local only, never committed).
 
-Run:  python reproduce_paper.py
-Output: results/paper_comparison/reproduction_attempt.csv  + a printed table.
+Run (from research/):  python experiments/reproduce_paper.py
+Output: research/results/paper_comparison/reproduction_attempt.csv  + a printed table.
 
 It draws the 10,000-flow sample in several different ways and measures the numbers
 the paper reports (class mix, imbalance ratio, max Mutual Information, max ANOVA F),
@@ -20,8 +19,9 @@ from sklearn.feature_selection import f_classif, mutual_info_classif
 from sklearn.impute import SimpleImputer
 
 warnings.filterwarnings("ignore")
-ROOT = Path(__file__).resolve().parent
-OUT = ROOT / "results" / "paper_comparison"
+RESEARCH = Path(__file__).resolve().parents[1]
+FULL_DATA = RESEARCH.parent / "full_data"
+OUT = RESEARCH / "results" / "paper_comparison"
 OUT.mkdir(parents=True, exist_ok=True)
 
 LABEL = "Label"
@@ -31,7 +31,7 @@ PAPER_COUNTS = {"Reconnaissance": 5092, "Initial access": 2013, "Benign": 1457,
 
 
 def find_full_csv():
-    files = sorted(p for p in (ROOT / "full_data").glob("*.csv"))
+    files = sorted(p for p in FULL_DATA.glob("*.csv"))
     if not files:
         raise SystemExit("Put the full MedSec-25 CSV in the 'full_data' folder first.")
     return files[0]

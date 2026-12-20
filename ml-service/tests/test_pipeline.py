@@ -1,6 +1,6 @@
 """
 Stage 5 - direct inference check (no Flask involved).
-Run from the project root:   python backend/test_pipeline.py     (or: pytest backend/test_pipeline.py)
+Run from the repository root:   python -m pytest ml-service/tests/test_pipeline.py
 """
 import json
 from pathlib import Path
@@ -8,12 +8,13 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
-BACKEND = Path(__file__).resolve().parent
+SERVICE = Path(__file__).resolve().parents[1]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def test_direct_inference_matches_expected():
-    bundle = joblib.load(BACKEND / "models" / "model_bundle.joblib")
-    payload = json.loads((BACKEND / "test_payload.json").read_text(encoding="utf-8"))
+    bundle = joblib.load(SERVICE / "models" / "model_bundle.joblib")
+    payload = json.loads((FIXTURES / "test_payload.json").read_text(encoding="utf-8"))
     frame = pd.DataFrame([[payload["input"][f] for f in bundle["features"]]], columns=bundle["features"])
     pipeline = bundle["pipeline"]
     proba = pipeline.predict_proba(frame)[0]

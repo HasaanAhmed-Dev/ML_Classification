@@ -1,8 +1,8 @@
 """
 Stage 4 - package the trained model into ONE deployable bundle.
 
-Run from the project root, AFTER `python main.py` has created models/*.joblib:
-    python backend/package_model.py
+Run from the repository root, AFTER `python main.py` (in research/) has created research/models/*.joblib:
+    python ml-service/tools/package_model.py
 
 The bundle holds the fitted pipeline (preprocessing + Random Forest), the exact
 input feature names/order and the class names, so the API never has to guess them.
@@ -11,15 +11,15 @@ from pathlib import Path
 
 import joblib
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE_MODEL = ROOT / "models" / "random_forest_model.joblib"   # or logistic_regression_model.joblib
-SOURCE_META = ROOT / "models" / "model_metadata.joblib"
-OUTPUT = ROOT / "backend" / "models" / "model_bundle.joblib"
+ROOT = Path(__file__).resolve().parents[2]          # repository root
+SOURCE_MODEL = ROOT / "research" / "models" / "random_forest_model.joblib"   # or logistic_regression_model.joblib
+SOURCE_META = ROOT / "research" / "models" / "model_metadata.joblib"
+OUTPUT = ROOT / "ml-service" / "models" / "model_bundle.joblib"
 
 
 def main():
     if not SOURCE_MODEL.exists() or not SOURCE_META.exists():
-        raise SystemExit("Run `python main.py` first - the trained model files are missing.")
+        raise SystemExit("Run `python main.py` in research/ first - the trained model files are missing.")
     pipeline = joblib.load(SOURCE_MODEL)          # trusted file created by this project
     meta = joblib.load(SOURCE_META)
     groups = meta["feature_groups"]
@@ -41,7 +41,7 @@ def main():
     print(f"Saved {OUTPUT}  ({size_mb:.1f} MB)")
     print(f"{len(bundle['features'])} features, classes: {bundle['class_names']}")
     if size_mb > 90:
-        print("WARNING: GitHub rejects files over 100 MB. Lower N_ESTIMATORS or set RF_MAX_DEPTH in config.py.")
+        print("WARNING: GitHub rejects files over 100 MB. Lower N_ESTIMATORS or set RF_MAX_DEPTH in research/config.py.")
 
 
 if __name__ == "__main__":

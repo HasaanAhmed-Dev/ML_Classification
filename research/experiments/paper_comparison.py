@@ -3,10 +3,16 @@ paper_comparison.py - extra analysis used to compare our results with the paper
 "Characterization of Network Traffic Features for Intrusion Detection in IoMT
 Cybersecurity" (Hananto et al., INFORMATIK 2026).
 
-Run AFTER putting the 10,000-row MedSec-25 sample in data/ and setting
-TARGET_COLUMN / EXCLUDE_COLUMNS in config.py:   python paper_comparison.py
-Outputs go to results/paper_comparison/.
+Run AFTER putting the 10,000-row MedSec-25 sample in dataset/ and setting
+TARGET_COLUMN / EXCLUDE_COLUMNS in research/config.py.
+Run (from research/):  python experiments/paper_comparison.py
+Outputs go to research/results/paper_comparison/.
 """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # research/ -> config, src
+
 import types
 import warnings
 

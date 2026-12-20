@@ -15,7 +15,7 @@ export interface PredictionResponse {
 export class PredictionService {
   private http = inject(HttpClient);
 
-  // Relative URL: in local development the Angular proxy forwards /api/predict to Flask /predict.
+  // Relative URL: the Angular dev proxy (or nginx in Docker) forwards /api/predict to the PHP API /predict.
   predict(payload: Record<string, number>): Observable<PredictionResponse> {
     return this.http.post<PredictionResponse>('/api/predict', payload);
   }

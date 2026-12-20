@@ -9,17 +9,19 @@ from pathlib import Path
 # --------------------------------------------------------------------------
 # Folders (relative to this file, so the project works from any location)
 # --------------------------------------------------------------------------
-PROJECT_ROOT = Path(__file__).resolve().parent
-DATA_DIR = PROJECT_ROOT / "data"
-MODELS_DIR = PROJECT_ROOT / "models"
-RESULTS_DIR = PROJECT_ROOT / "results"
+RESEARCH_DIR = Path(__file__).resolve().parent      # research/
+REPO_ROOT = RESEARCH_DIR.parent
+DATA_DIR = REPO_ROOT / "dataset"                    # committed 10k sample
+FULL_DATA_DIR = REPO_ROOT / "full_data"             # full MedSec-25 CSV, local only (never committed)
+MODELS_DIR = RESEARCH_DIR / "models"                # generated, git-ignored
+RESULTS_DIR = RESEARCH_DIR / "results"              # generated, git-ignored except cited files
 
 # --------------------------------------------------------------------------
 # Dataset selection
 # --------------------------------------------------------------------------
-# None  -> use the single .csv file found inside the "data" folder.
-# "name.csv" -> use that specific file (needed only if data/ has several CSVs).
-CSV_FILE_NAME = "sample_10k.csv"   # lets other CSV files sit in data/ without confusing main.py
+# None  -> use the single .csv file found inside the "dataset" folder.
+# "name.csv" -> use that specific file (needed only if dataset/ has several CSVs).
+CSV_FILE_NAME = "sample_10k.csv"   # dataset/ may hold other files; this picks the sample
 
 # None -> the program detects the target column automatically.
 # "column_name" -> the program uses exactly this column as the target.

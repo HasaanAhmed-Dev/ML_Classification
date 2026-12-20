@@ -1,6 +1,6 @@
 services:
   ml-service:
-    build: ./backend
+    build: ./ml-service
     container_name: iomt-ml-service
     ports:
       - "5000:5000"

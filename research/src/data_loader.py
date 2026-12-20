@@ -10,7 +10,7 @@ from .utils import ProjectError, save_text
 
 
 def find_csv_file(data_dir, file_name=None):
-    """Return the CSV path to use (the only CSV in data/, or the configured one)."""
+    """Return the CSV path to use (the only CSV in dataset/, or the configured one)."""
     data_dir = Path(data_dir)
     if not data_dir.exists():
         raise ProjectError(f"Data folder not found: {data_dir}")
@@ -25,7 +25,7 @@ def find_csv_file(data_dir, file_name=None):
     if not csv_files:
         raise ProjectError(
             f"No CSV file found in: {data_dir}\n"
-            "Copy your dataset (.csv) into the 'data' folder and run again."
+            "Copy your dataset (.csv) into the 'dataset' folder and run again."
         )
     if len(csv_files) > 1:
         names = ", ".join(p.name for p in csv_files)

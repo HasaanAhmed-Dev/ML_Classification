@@ -1,8 +1,8 @@
 """
 Stage 6 - Flask REST API.
 
-Run from the project root (Terminal 1, keep it running):
-    python backend/app.py
+Run from the repository root (keep it running):
+    python ml-service/app.py
 Endpoints:  GET /health     POST /predict  (JSON object with every feature name -> number)
 """
 import math
@@ -64,6 +64,6 @@ def predict():
 
 
 if __name__ == "__main__":
-    # Locally the API listens on 127.0.0.1 only. Inside Docker, backend/Dockerfile sets FLASK_HOST=0.0.0.0
+    # Locally the API listens on 127.0.0.1 only. Inside Docker, ml-service/Dockerfile sets FLASK_HOST=0.0.0.0
     # so the published port 5000 can reach the container.
     app.run(host=os.environ.get("FLASK_HOST", "127.0.0.1"), port=5000, debug=False)

@@ -11,5 +11,5 @@ COPY . .
 EXPOSE 4200
 
 # Development server, reachable from outside the container. The proxy file forwards /api/* to the
-# Flask container by its Compose service name (backend).
+# PHP API container by its Compose service name (php-api). Replaced by nginx in P6.
 CMD ["npm", "start", "--", "--host", "0.0.0.0", "--proxy-config", "proxy.conf.docker.json"]

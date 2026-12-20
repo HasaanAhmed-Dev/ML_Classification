@@ -2,7 +2,7 @@
 main.py - runs the complete classification workflow.
 
 Usage:  python main.py
-Put exactly one CSV file in the "data" folder first (see README.md).
+Put the dataset CSV in the "dataset" folder first (see README.md).
 """
 import sys
 import time

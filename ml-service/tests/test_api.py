@@ -1,9 +1,9 @@
-"""Stage 7 - four automated API tests (run from the project root: pytest backend -v)."""
+"""Stage 7 - four automated API tests (run from the repository root: python -m pytest ml-service -v)."""
 import json
 from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parents[1]
-PAYLOAD = json.loads((BACKEND / "test_payload.json").read_text(encoding="utf-8"))
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+PAYLOAD = json.loads((FIXTURES / "test_payload.json").read_text(encoding="utf-8"))
 
 
 def test_health_ok(client):
