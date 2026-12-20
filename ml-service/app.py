@@ -11,6 +11,7 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
+import sklearn
 from flask import Flask, jsonify, request
 
 BASE = Path(__file__).resolve().parent
@@ -19,6 +20,7 @@ MODEL = BUNDLE["pipeline"]
 FEATURES = BUNDLE["features"]
 CLASS_NAMES = BUNDLE["class_names"]
 TASK = BUNDLE.get("task", "classification")
+SKLEARN_TRAINED = BUNDLE.get("sklearn_version")
 DISCLAIMER = ("Research/teaching prototype only. Trained on a public dataset (MedSec-25) with a random "
               "split; not validated on real networks or on new capture sessions.")
 
@@ -28,7 +30,8 @@ app = Flask(__name__)
 @app.get("/health")
 def health():
     return jsonify(status="ok", features=len(FEATURES), task=TASK, classes=CLASS_NAMES,
-                   model=BUNDLE.get("model_name"), model_version=BUNDLE.get("model_version"))
+                   model=BUNDLE.get("model_name"), model_version=BUNDLE.get("model_version"),
+                   sklearn_trained=SKLEARN_TRAINED, sklearn_runtime=sklearn.__version__)
 
 
 def _is_real_number(value):
