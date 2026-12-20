@@ -116,3 +116,12 @@ Until P7 there is intentionally **no CI workflow** (old ones deleted, new ones n
 | `models/*.joblib`, `results/*` (root) | old generated outputs of that full-file run; orphaned after the move. Delete when you like |
 | `__pycache__/`, `.pytest_cache/`, `backend/__pycache__/`, `backend/tests/__pycache__/` | caches: deleted |
 | `.venv/`, `frontend/node_modules/`, `frontend/.angular/`, `frontend/.vscode/` | local tooling, git-ignored, kept |
+
+## 9. Result (applied after approval)
+
+- Commits on `feature/p1-cleanup`: `41b7bed` restructure (33 renames, 31 deletions), `1d0932e` path fixes.
+- Tracked files: **94 -> 67** (incl. this log, `CAPSTONE_PLAN.md`, `dataset/README.md`).
+- `python -m pytest ml-service -v`: 6 passed (scikit-learn InconsistentVersionWarning: bundle pickled with 1.8.0, local 1.9.1; fixed in P3).
+- `research/main.py` resolves `dataset/sample_10k.csv` correctly; the real run is pending until the owner supplies the file.
+- Still over 50 MB: `ml-service/models/model_bundle.joblib` (63.4 MB), replaced by a retrained small bundle in P3.
+- Local `data/sample_10k.csv` (full file) not moved: no decision given.
